@@ -314,9 +314,25 @@
         return out;
     }
 
-    function overlapsAny(sorted, s, e) {
-        for (let i = 0; i < sorted.length && sorted[i][0] < e; i++) if (sorted[i][1] > s) return true;
-        return false;
+    // Every available segment belongs to exactly one merged footage run. Carry
+    // its driving flag through the merge instead of rescanning all drive clips
+    // for each run (quadratic on fragmented recording days).
+    function mergeFootageRuns(available) {
+        available.sort(function (a, b) { return a[0] - b[0]; });
+        const runs = [], drive = [];
+        for (let i = 0; i < available.length; i++) {
+            const [s, e, driving] = available[i];
+            if (!(e > s)) continue;
+            const last = runs[runs.length - 1];
+            if (last && s <= last[1] + CONTIG_MS) {
+                if (e > last[1]) last[1] = e;
+                if (driving) drive[drive.length - 1] = 1;
+            } else {
+                runs.push([s, e]);
+                drive.push(driving ? 1 : 0);
+            }
+        }
+        return { runs: runs, runDrive: new Uint8Array(drive) };
     }
 
     function segEnd(sg) {
@@ -326,51 +342,17 @@
 
     function arr(v) { return Array.isArray(v) ? v : []; }
 
-    // Normalises one /api/timeline payload into sorted, packed arrays for drawing and hit tests.
-    function buildModel(d) {
-        d = d || {};
-        const dataNow = num(d.now, Date.now());
-        const lo = num(d.minMs, -Infinity);
-        const maxMs = num(d.maxMs, Infinity);
-        const hiData = Math.max(lo, Math.min(maxMs, dataNow));
+    // Normalise footage, seams and marker geometry independently of the clock.
+    function buildStaticModel(d) {
         const segs = arr(d.segments).filter(function (sg) { return sg && num(sg.start, NaN) === sg.start; });
         const av = [], un = [];
-        for (let i = 0; i < segs.length; i++) (segs[i].available === false ? un : av).push([segs[i].start, segEnd(segs[i])]);
-        const runs = mergeIntervals(av, CONTIG_MS);
-        const unav = subtractIntervals(mergeIntervals(un, CONTIG_MS), runs);
-        const liveSince = arr(d.live).map(function (l) { return l ? num(l.since, NaN) : NaN; })
-            .filter(function (v) { return v === v && v <= dataNow; }).sort(function (a, b) { return a - b; });
-        const live = mergeIntervals(liveSince.map(function (s) { return [s, dataNow]; }), 0);
-        const trips = mergeIntervals(arr(d.trips).filter(Boolean).map(function (t) {
-            return [num(t.start, NaN), num(t.end, dataNow)];
-        }), 0);
-        const reaped = mergeIntervals(arr(d.reaped).filter(Boolean).map(function (r) {
-            return [num(r.start, NaN), num(r.end, NaN)];
-        }), 0);
-        let armedOpen = false;
-        const armedRaw = [];
-        arr(d.sessions).forEach(function (s) {
-            if (!s || s.sentry !== 'armed' || !(num(s.start, NaN) <= dataNow)) return;
-            const e = num(s.end, NaN);
-            if (!(e === e)) armedOpen = true;
-            armedRaw.push([s.start, e === e ? e : dataNow]);
-        });
-        const armed = subtractIntervals(mergeIntervals(armedRaw, 0), reaped);
-        if (armedOpen && !(armed.length && armed[armed.length - 1][1] >= dataNow)) armedOpen = false;
-        const cover = mergeIntervals(runs.concat(unav, live, armed).map(function (p) { return [p[0], p[1]]; }), CONTIG_MS);
-        let gaps = [];
-        const gLo = isFinite(lo) ? lo : (cover.length ? cover[0][0] : hiData);
-        if (hiData > gLo) {
-            gaps = subtractIntervals([[gLo, hiData]], cover).filter(function (g) { return g[1] - g[0] >= CONTIG_MS; });
+        for (let i = 0; i < segs.length; i++) {
+            const sg = segs[i], end = segEnd(sg);
+            if (sg.available === false) un.push([sg.start, end]);
+            else av.push([sg.start, end, sg.type === 'normal' || sg.type === 'oemDashcam']);
         }
-        const gapOpen = gaps.length > 0 && gaps[gaps.length - 1][1] >= dataNow && hiData === dataNow;
-        const gapKey = gapReasons(gaps, d, dataNow);
-        const runDrive = new Uint8Array(runs.length);
-        // A run is driving footage when it holds a drive recording (normal or factory dashcam), as on the head unit.
-        const driveSegs = segs.filter(function (sg) { return sg.available !== false && (sg.type === 'normal' || sg.type === 'oemDashcam'); })
-            .map(function (sg) { return [sg.start, segEnd(sg)]; }).sort(function (a, b) { return a[0] - b[0]; });
-        for (let i = 0; i < runs.length; i++) runDrive[i] = overlapsAny(driveSegs, runs[i][0], runs[i][1]) ? 1 : 0;
-
+        const { runs, runDrive } = mergeFootageRuns(av);
+        const unav = subtractIntervals(mergeIntervals(un, CONTIG_MS), runs);
         const seamList = [];
         ['normal', 'oemDashcam', 'sentry'].forEach(function (type) {
             const list = segs.filter(function (sg) { return sg.type === type && sg.available !== false; })
@@ -422,16 +404,66 @@
         for (let i = 0; i < moments.length; i++) momT[i] = moments[i].t;
 
         return {
+            source: d.reuseStatic === true ? [d.segments, d.marks, d.road, d.moments] : null,
+            geometry: {
+                runs: packPairs(runs), nRuns: runs.length, runDrive: runDrive,
+                unav: packPairs(unav), nUnav: unav.length,
+                seams: seams, nSeams: nSeams,
+                mT: mT, mK: mK, mA: mA, mRec: mRec, mLab: mLab, nM: nM,
+                moments: moments, momT: momT, nMom: moments.length
+            }
+        };
+    }
+
+    // Opt-in callers promise to replace the four source arrays when their contents change.
+    // Other callers (including the gap card) retain the original rebuild-on-every-call behaviour.
+    function buildModel(d, previousStatic) {
+        d = d || {};
+        const dataNow = num(d.now, Date.now());
+        const source = previousStatic && previousStatic.source;
+        const fixed = d.reuseStatic === true && source && source[0] === d.segments &&
+            source[1] === d.marks && source[2] === d.road && source[3] === d.moments
+            ? previousStatic : buildStaticModel(d);
+        const lo = num(d.minMs, -Infinity);
+        const maxMs = num(d.maxMs, Infinity);
+        const hiData = Math.max(lo, Math.min(maxMs, dataNow));
+        const liveSince = arr(d.live).map(function (l) { return l ? num(l.since, NaN) : NaN; })
+            .filter(function (v) { return v === v && v <= dataNow; }).sort(function (a, b) { return a - b; });
+        const live = mergeIntervals(liveSince.map(function (s) { return [s, dataNow]; }), 0);
+        const reaped = mergeIntervals(arr(d.reaped).filter(Boolean).map(function (r) {
+            return [num(r.start, NaN), num(r.end, NaN)];
+        }), 0);
+        let armedOpen = false;
+        const armedRaw = [];
+        arr(d.sessions).forEach(function (s) {
+            if (!s || s.sentry !== 'armed' || !(num(s.start, NaN) <= dataNow)) return;
+            const e = num(s.end, NaN);
+            if (!(e === e)) armedOpen = true;
+            armedRaw.push([s.start, e === e ? e : dataNow]);
+        });
+        const armed = subtractIntervals(mergeIntervals(armedRaw, 0), reaped);
+        if (armedOpen && !(armed.length && armed[armed.length - 1][1] >= dataNow)) armedOpen = false;
+        // Rebuild only clock-dependent coverage, using the existing packed static intervals.
+        const coverInput = [];
+        for (const pairs of [fixed.geometry.runs, fixed.geometry.unav]) {
+            for (let i = 0; i < pairs.length; i += 2) coverInput.push([pairs[i], pairs[i + 1]]);
+        }
+        const cover = mergeIntervals(coverInput.concat(live, armed), CONTIG_MS);
+        let gaps = [];
+        const gLo = isFinite(lo) ? lo : (cover.length ? cover[0][0] : hiData);
+        if (hiData > gLo) {
+            gaps = subtractIntervals([[gLo, hiData]], cover).filter(function (g) { return g[1] - g[0] >= CONTIG_MS; });
+        }
+        const gapOpen = gaps.length > 0 && gaps[gaps.length - 1][1] >= dataNow && hiData === dataNow;
+        const gapKey = gapReasons(gaps, d, dataNow);
+
+        return Object.assign({
+            staticData: fixed,
             lo: lo, maxMs: maxMs, dataNow: dataNow, hiData: hiData, liveDay: maxMs >= dataNow - 1000,
-            runs: packPairs(runs), nRuns: runs.length, runDrive: runDrive,
-            unav: packPairs(unav), nUnav: unav.length,
             armed: packPairs(armed), nArmed: armed.length, armedOpen: armedOpen,
             gaps: packPairs(gaps), nGaps: gaps.length, gapKey: gapKey, gapOpen: gapOpen,
-            live: packPairs(live), nLive: live.length,
-            seams: seams, nSeams: nSeams,
-            mT: mT, mK: mK, mA: mA, mRec: mRec, mLab: mLab, nM: nM,
-            moments: moments, momT: momT, nMom: moments.length
-        };
+            live: packPairs(live), nLive: live.length
+        }, fixed.geometry);
     }
 
     function create(hostEl, opts) {
@@ -1091,13 +1123,17 @@
             lastRangeFrom = from; lastRangeTo = to;
             emit('range', { from: Math.round(from), to: Math.round(to) });
         }
+        function setNumericAttr(name, value) {
+            const text = String(value);
+            if (canvas.getAttribute(name) !== text) canvas.setAttribute(name, text);
+        }
         function setValueAttrs() {
             const lo = model.lo;
             if (isFinite(lo)) {
-                canvas.setAttribute('aria-valuemin', '0');
-                canvas.setAttribute('aria-valuemax', String(Math.max(0, Math.round((hiB() - lo) / 1000))));
-                canvas.setAttribute('aria-valuenow', String(Math.max(0, Math.round((c - lo) / 1000))));
-            } else canvas.setAttribute('aria-valuenow', String(Math.round(c / 1000)));
+                setNumericAttr('aria-valuemin', 0);
+                setNumericAttr('aria-valuemax', Math.max(0, Math.round((hiB() - lo) / 1000)));
+                setNumericAttr('aria-valuenow', Math.max(0, Math.round((c - lo) / 1000)));
+            } else setNumericAttr('aria-valuenow', Math.round(c / 1000));
         }
         const ariaTick = function () { ariaTimer = 0; updateAria(performance.now()); };
         function updateAria(tNow) {
@@ -1111,7 +1147,9 @@
             const txt = m && m.label != null
                 ? tr('tlview.ariaStripNearest', { time: time, moment: String(m.label) })
                 : tr('tlview.ariaStrip', { time: time });
-            if (txt !== ariaText) { ariaText = txt; canvas.setAttribute('aria-valuetext', txt); setValueAttrs(); }
+            if (txt !== ariaText) { ariaText = txt; canvas.setAttribute('aria-valuetext', txt); }
+            // The bounds and relative position can change without changing the spoken time.
+            setValueAttrs();
         }
         const liveTick = function () { liveTimer = 0; invalidate(); };
         function scheduleLiveTick() {
@@ -1185,7 +1223,8 @@
 
         function setData(d) {
             if (destroyed) return;
-            model = buildModel(d);
+            const previousStatic = model.staticData;
+            model = buildModel(d, previousStatic);
             dataPerf = performance.now();
             strCache.clear();
             for (let i = 0; i < twCache.length; i++) twCache[i].clear();
@@ -1195,7 +1234,7 @@
                 gapShort[i] = reason;
                 gapFull[i] = tr('tlview.gapFmt', { duration: fmtDur(model.gaps[2 * i + 1] - model.gaps[2 * i]), reason: reason });
             }
-            applyFilter();
+            if (model.staticData !== previousStatic) applyFilter();
             lastCurKey = -2;
             // A fling whose landing left the new bounds re-plans from its current velocity (edge bounce).
             if (cAnim === 2 || cAnim === 3) {

@@ -47,6 +47,9 @@
         'parking.signage_confidence': 'confidence {p}%', 'parking.read_again': 'Read again', 'parking.neighbours': 'Neighbours',
         'parking.signage_state_pending': 'Pending', 'parking.signage_state_done': 'Not found', 'parking.signage_state_skipped': 'No frames',
         'parking.signage_reading': 'Reading signs…', 'parking.signage_state_reading': 'Reading',
+        'parking.signage_level': 'Level {n}', 'parking.signage_roof': 'Roof', 'parking.signage_zone': 'Zone {zone}', 'parking.signage_bay': 'Bay {bay}',
+        'parking.signage_ground': 'G', 'parking.signage_basement': 'B{n}',
+        'vehicle.day_compact': 'd',
         'parking.signage_state_unavailable': 'No models', 'status.on': 'ON', 'status.off': 'OFF',
         'parking.no_neighbours': 'No neighbouring vehicles were tracked. Sentry must be armed for this.',
         'parking.side_front': 'Front', 'parking.side_right': 'Right', 'parking.side_rear': 'Rear', 'parking.side_left': 'Left',
@@ -56,6 +59,7 @@
         'parking.events': 'Sentry events', 'parking.no_events': 'No sentry events during this session.', 'parking.open_events': 'Recordings',
         'parking.delete': 'Delete session', 'parking.delete_confirm': 'Delete this session, its stills and frames?', 'parking.deleted': 'Session deleted',
         'parking.delete_failed': 'Could not delete (open session?)', 'parking.enabled_toast': 'Parking Intelligence turned on',
+        'errors.load_failed': 'Failed to load',
         'parking.enable_failed': 'Could not save setting', 'parking.requeued': 'Signage read queued', 'parking.requeue_failed': 'Not running — enable Parking Intelligence first',
         'parking.trigger_door_open': 'door opened', 'parking.trigger_unlock': 'unlocked', 'parking.trigger_acc_on': 'car switched on',
         'parking.trigger_drive_away': 'drove away',
@@ -82,13 +86,22 @@
     function fmtDur(ms) {
         var mins = Math.max(0, Math.floor(ms / 60000));
         var h = Math.floor(mins / 60), m = mins % 60;
-        if (h >= 48) return Math.floor(h / 24) + 'd ' + (h % 24) + BYD.units.hourSuffix(true);
+        if (h >= 48) {
+            var dl = t('vehicle.day_compact');
+            return Math.floor(h / 24) + (dl === 'd' ? dl : ' ' + dl) + ' ' + (h % 24) + BYD.units.hourSuffix(true);
+        }
         var s = BYD.units.minuteSuffix(true, true);
         if (h > 0) return h + BYD.units.hourSuffix(true) + ' ' + (m < 10 ? '0' : '') + m + s;
         return m + s;
     }
     function fmtTime(ms) { return ms ? BYD.clock.time(ms, lang()) : ''; }
-    function fmtDay(ms) { return new Date(ms).toLocaleDateString(lang(), { weekday: 'long', month: 'short', day: 'numeric' }); }
+    var DAY_FORMAT = { weekday: 'long', month: 'short', day: 'numeric' };
+    function fmtDay(ms, formatter) {
+        var date = new Date(ms);
+        // Intl.format throws for invalid dates; keep the original Date fallback.
+        if (formatter && !isNaN(date.getTime())) return formatter.format(date);
+        return date.toLocaleDateString(lang(), DAY_FORMAT);
+    }
     function fmtDate(ms) { return new Date(ms).toLocaleDateString(lang(), { weekday: 'long', month: 'long', day: 'numeric' }); }
 
     function placeOf(s) {
@@ -100,7 +113,19 @@
         if (s.gps && s.gps.lat != null && s.gps.lng != null) return s.gps.lat.toFixed(5) + ', ' + s.gps.lng.toFixed(5);
         return null;
     }
-    function levelOf(s) { return (s.signage && s.signage.found && s.signage.label) ? s.signage.label : null; }
+    // Built from level / zone / bay like the "Parked" push; stored values stay English ("Level 2", "Roof", "G", "B2").
+    function signageLabel(sig) {
+        var parts = [], lv = sig.level || '', m = /^Level (\d+)$/.exec(lv), b = /^B(\d+)$/.exec(lv);
+        if (m) parts.push(t('parking.signage_level', { n: m[1] }));
+        else if (lv === 'Roof') parts.push(t('parking.signage_roof'));
+        else if (lv === 'G') parts.push(t('parking.signage_ground'));
+        else if (b) parts.push(t('parking.signage_basement', { n: b[1] }));
+        else if (lv) parts.push(lv);
+        if (sig.zone) parts.push(t('parking.signage_zone', { zone: sig.zone }));
+        if (sig.bay) parts.push(t('parking.signage_bay', { bay: sig.bay }));
+        return parts.length ? parts.join(' · ') : (sig.label || '');
+    }
+    function levelOf(s) { return (s.signage && s.signage.found && s.signage.label) ? signageLabel(s.signage) : null; }
     function gpsQuality(s) { return (s.gps && s.gps.quality) || 'UNKNOWN'; }
     function mapsUrl(s) {
         return (s.gps && s.gps.lat != null && s.gps.lng != null)
@@ -294,7 +319,7 @@
                 '</div>' +
                 '<div class="park-main-row">' +
                     '<span class="park-duration">' + esc(dur) + '</span>' +
-                    (isCurrent ? '<span class="park-live-tag">LIVE</span>' : '') +
+                    (isCurrent ? '<span class="park-live-tag">' + esc(t('parking.live_tag')) + '</span>' : '') +
                 '</div>' +
                 '<div class="park-place" title="' + esc(place) + '">' + ICON.pin + '<span>' + esc(place) + '</span></div>' +
             '</div>' +
@@ -308,8 +333,16 @@
         if (!append) box.innerHTML = '';
         var current = state.status && state.status.current ? state.status.current : null;
         var lastDay = append ? box.getAttribute('data-last-day') : null;
+        // Date.toLocaleDateString builds a formatter for each row. A render is
+        // synchronous, so reuse one with the current locale/time zone for this
+        // page only; the next render picks up any locale or zone change.
+        var dayFormatter = null;
+        if (sessions.length > 1 && typeof Intl !== 'undefined' && typeof Intl.DateTimeFormat === 'function') {
+            try { dayFormatter = new Intl.DateTimeFormat(lang(), DAY_FORMAT); }
+            catch (e) { /* Older engines: retain the original Date path. */ }
+        }
         sessions.forEach(function (s) {
-            var day = fmtDay(s.startedMs);
+            var day = fmtDay(s.startedMs, dayFormatter);
             if (day !== lastDay) {
                 var h = document.createElement('h2');
                 h.className = 'day-header';
@@ -335,6 +368,11 @@
         empty.style.display = 'flex';
     }
 
+    /** The reply was the phone's saved copy, not the car. */
+    function fromCopy(r) {
+        return !!(r && r.headers && typeof r.headers.get === 'function' && r.headers.get('X-OverDrive-Offline') !== null);
+    }
+
     function rangeFrom() {
         return state.days > 0 ? Date.now() - state.days * 86400000 : 0;
     }
@@ -345,6 +383,8 @@
         var req = ++state.listRequest;
         var box = $('pkSessions'), empty = $('pkEmptyState'), more = $('pkMoreBtn');
         if (!append) {
+            // Page 1 isn't on screen until this reset read lands (the reconnect handler reloads it then).
+            state.listOk = false;
             state.offset = 0;
             state.sessions = [];
             box.innerHTML = '<div class="skeleton skeleton-card"></div><div class="skeleton skeleton-card"></div><div class="skeleton skeleton-card"></div>';
@@ -354,12 +394,18 @@
         var url = '/api/parking/sessions?limit=' + PAGE + '&offset=' + state.offset;
         var from = rangeFrom();
         if (from > 0) url += '&from=' + from;
+        var copied = false;
         return fetch(url, { cache: 'no-store' })
-            .then(function (r) { return r.json(); })
+            .then(function (r) {
+                if (!r.ok) throw new Error('http ' + r.status);
+                copied = fromCopy(r);
+                return r.json();
+            })
             .then(function (d) {
                 if (req !== state.listRequest) return;      // a newer filter owns the list
+                if (!d || d.success === false || !Array.isArray(d.sessions)) throw new Error('parking list unavailable');
                 state.loading = false;
-                var list = (d && d.sessions) || [];
+                var list = d.sessions;
                 state.total = d.total || 0;
                 state.sessions = state.sessions.concat(list);
                 renderList(list, append);
@@ -374,13 +420,30 @@
                 // last page was full (the server total counts ALL sessions).
                 more.style.display = (list.length === PAGE) ? 'block' : 'none';
                 if (state.detailId != null) paintPager();
+                // Rows from the phone's saved copy reload like a failed list (no-store reads never get one today).
+                if (!append) state.listOk = !copied;
+                else if (copied) state.listOk = false;
             })
             .catch(function () {
                 if (req !== state.listRequest) return;
                 state.loading = false;
+                if (append) {
+                    // Keep the loaded pages and offset; Load more can retry the same page.
+                    toast(t('errors.load_failed'), 'error');
+                    return;
+                }
+                state.listOk = false;
                 box.innerHTML = '';
                 showEmpty('none');
             });
+    }
+
+    /** Overlapping status reads: a success applies unless a newer success did, a failure only if nothing newer applied. */
+    function statusApplies(req, ok) {
+        if (ok ? req < (state.statusOk || 0) : req < (state.statusLast || 0)) return false;
+        if (ok) state.statusOk = req;
+        if (req > (state.statusLast || 0)) state.statusLast = req;
+        return true;
     }
 
     function showList() {
@@ -392,16 +455,32 @@
         detail.innerHTML = '';
         state.detail = null;
         revokeAll();
+        var statusReq = state.statusRequest = (state.statusRequest || 0) + 1;
         fetch('/api/parking/status', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (st) {
+            if (!st || st.success === false) throw new Error('parking status unavailable');
+            if (!statusApplies(statusReq, true)) return;
             state.status = st;
             renderHeader();
             renderHero(st.current || null);
             if (window.ParkingSettings) ParkingSettings.paint(st.config, st);
             loadSessions(false);
         }).catch(function () {
+            if (!statusApplies(statusReq, false)) return;
             renderHero(null);
             loadSessions(false);
         });
+    }
+
+    /** Header, hero and the settings card from a fresh status, leaving the list as it is. */
+    function refreshStatusView() {
+        var statusReq = state.statusRequest = (state.statusRequest || 0) + 1;
+        fetch('/api/parking/status', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (st) {
+            if (!st || st.success === false || !statusApplies(statusReq, true)) return;
+            state.status = st;
+            renderHeader();
+            renderHero(st.current || null);
+            if (window.ParkingSettings) ParkingSettings.paint(st.config, st);
+        }).catch(function () { /* keep the last render */ });
     }
 
     // ---------------------------------------------------------------- detail
@@ -572,7 +651,7 @@
         }
         if (found) {
             var ev = (s.signage.evidence || []).slice(0, 4).map(function (e) { return '“' + esc(e.text) + '”'; }).join(', ');
-            body = '<div class="pk-signage-value">' + esc(s.signage.label) + '</div>' +
+            body = '<div class="pk-signage-value">' + esc(signageLabel(s.signage)) + '</div>' +
                    '<div class="pk-muted">' + esc(t('parking.signage_confidence', { p: Math.round((s.signage.confidence || 0) * 100) })) + '</div>' +
                    (ev ? '<div class="pk-signage-evidence">' + ev + '</div>' : '');
         } else {
@@ -580,7 +659,7 @@
         }
         var canRead = state.status && state.status.running && state.status.signageModels;
         if (canRead) body += '<button class="load-more-btn" id="pkReadAgainBtn" style="margin-top:12px;">' + esc(t('parking.read_again')) + '</button>';
-        var right = tag(found ? s.signage.label : t('parking.signage_state_' + st), found ? 'good' : '');
+        var right = tag(found ? signageLabel(s.signage) : t('parking.signage_state_' + st), found ? 'good' : '');
         return cardShell(t('parking.signage'), 'level', body, right, 'pkSignageCard');
     }
 
@@ -639,7 +718,8 @@
         if (n.departedMs) times.push(esc(t('parking.left_at', { t: fmtTime(n.departedMs) })) + clipLink(n.departureEvent));
         if (!n.arrivedMs && !n.departedMs && n.lastSeenMs) times.push(esc(t('parking.last_seen', { t: fmtTime(n.lastSeenMs) })) + clipLink(n.arrivalEvent));
         var frames = (n.frames || []).map(function (f) {
-            return '<div class="pk-frame" data-lightbox data-img="/parking/asset/' + encodeURIComponent(sessionId) + '/' + encodeURIComponent(f.name) + '" title="' + esc(f.side || '') + '"></div>';
+            var side = { front: 1, right: 1, rear: 1, left: 1 }[f.side] ? t('parking.side_' + f.side) : '';
+            return '<div class="pk-frame" data-lightbox data-img="/parking/asset/' + encodeURIComponent(sessionId) + '/' + encodeURIComponent(f.name) + '" title="' + esc(side) + '"></div>';
         }).join('');
         var kind = n.kind === 'CLOSE_PASS' ? t('parking.kind_close_pass') : classLabel(n.classGroup);
         return '<div class="pk-neigh">' +
@@ -675,7 +755,10 @@
         } else {
             body = events.map(function (r) {
                 var thumb = r.heroThumbnailUrl || r.thumbnailUrl || '';
-                var sev = r.peakSeverity ? tag(r.peakSeverity, r.peakSeverity === 'CRITICAL' ? 'bad' : 'warn') : '';
+                // Stored severity code shown with the Events page labels; an unknown code shows as is.
+                var sevKey = { CRITICAL: 'events.severity_critical', ALERT: 'events.severity_alert', NOTICE: 'events.severity_notice' }[r.peakSeverity];
+                var sevText = sevKey ? t(sevKey) : r.peakSeverity;
+                var sev = r.peakSeverity ? tag(sevText !== sevKey ? sevText : r.peakSeverity, r.peakSeverity === 'CRITICAL' ? 'bad' : 'warn') : '';
                 // Detection counts: SVG glyph named for screen readers (no emoji icons) + number.
                 var counts = [];
                 if (r.personCount) counts.push(countGlyph('person', t('parking.person'), r.personCount));
@@ -761,6 +844,38 @@
         if (m) showDetail(m[1]); else showList();
     }
 
+    // Header, hero and settings refresh; the list reloads page 1 (day filter kept) only if it failed or is
+    // still loading, so loaded pages and the scroll stay. Not on a detail, which scrolls to the top, nor under
+    // an open clip or photo, nor while a settings number is typed. While hidden: on the next return, once.
+    var reconnectDeferred = false;
+    function onReconnect() {
+        if (document.hidden) {
+            if (reconnectDeferred) return;
+            reconnectDeferred = true;
+            document.addEventListener('visibilitychange', function shown() {
+                if (document.hidden) return;
+                document.removeEventListener('visibilitychange', shown);
+                reconnectDeferred = false;
+                onReconnect();
+            });
+            return;
+        }
+        if (/^#\/session\//.test(location.hash || '')) return;
+        var modal = $('videoModal'), box = $('pkLightbox'), focused = document.activeElement;
+        if ((modal && modal.classList.contains('active')) || (box && box.classList.contains('open'))) return;
+        if (focused && /^parking/.test(focused.id || '')) return;
+        refreshStatusView();
+        if (!state.listOk) {
+            // A page-1 read still on its way from the outage is dropped (its reply is ignored) so this one runs.
+            if (state.loading) {
+                state.listRequest++;
+                state.loading = false;
+            }
+            loadSessions(false);
+        }
+        if (window.ParkingSettings) ParkingSettings.loadGeocoding();
+    }
+
     window.Parking = {
         init: function () {
             if (window.BYD && BYD.events && typeof BYD.events.initPlayer === 'function') {
@@ -819,9 +934,18 @@
                     .then(function (st) { state.status = st; renderHeader(); renderHero(st.current || null); })
                     .catch(function () { /* server sleeps while parked (onOnly) — keep the last render */ });
             }, 45000);
+            if (window.BYD && BYD.offline && typeof BYD.offline.onReconnect === 'function') {
+                BYD.offline.onReconnect(onReconnect);
+            }
         },
         playClip: playClip,
         quickFilter: function (days, btn) {
+            // A different range supersedes the pending list read (including Load more).
+            // Its response must not populate the new range or clear its loading flag.
+            if (state.loading && days !== state.days) {
+                state.listRequest++;
+                state.loading = false;
+            }
             state.days = days;
             var tabs = document.querySelectorAll('.filter-tab');
             for (var i = 0; i < tabs.length; i++) tabs[i].classList.remove('active');

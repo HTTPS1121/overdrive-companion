@@ -65,7 +65,11 @@ BYD.map = {
         BYD.theme.attachMapTiles(this.map);
         
         // Add zoom control to bottom right
-        L.control.zoom({ position: 'bottomright' }).addTo(this.map);
+        L.control.zoom({
+            position: 'bottomright',
+            zoomInTitle: this._t('map.zoom_in', null, 'Zoom in'),
+            zoomOutTitle: this._t('map.zoom_out', null, 'Zoom out')
+        }).addTo(this.map);
 
         // Follow-vehicle toggle (sits above the zoom buttons) and pause on
         // manual drag. 'dragstart' only fires for user drags, never for
@@ -181,19 +185,24 @@ BYD.map = {
                 const ago = this.formatTimeAgo(gpsData.lastUpdate);
                 if (gpsData.isCached) {
                     // Location is from cache (ACC likely off, no recent GPS)
-                    this._setFreshness(lastUpdateEl, ago + ' (cached)', 'is-stale');
+                    this._setFreshness(lastUpdateEl, this._t('map.gps_cached', { ago: ago }, ago + ' (cached)'), 'is-stale');
                 } else if (gpsData.isStale) {
                     // Location is stale but not too old
-                    this._setFreshness(lastUpdateEl, ago + ' (stale)', 'is-stale');
+                    this._setFreshness(lastUpdateEl, this._t('map.gps_stale', { ago: ago }, ago + ' (stale)'), 'is-stale');
                 } else {
                     this._setFreshness(lastUpdateEl, ago, 'is-live');
                 }
             }
         } else {
             if (lastUpdateEl) {
-                this._setFreshness(lastUpdateEl, 'No GPS', 'is-down');
+                this._setFreshness(lastUpdateEl, this._t('map.no_gps', null, 'No GPS'), 'is-down');
             }
         }
+    },
+
+    _t(key, vars, fallback) {
+        const v = (window.BYD && BYD.i18n && BYD.i18n.t) ? BYD.i18n.t(key, vars) : null;
+        return v && v !== key ? v : fallback;
     },
 
     /** Freshness reads as a state dot plus a plain label, never coloured text. */
@@ -376,11 +385,19 @@ BYD.map = {
         );
     },
     
+    // Match the GPS no-location sentinel without rejecting valid zero-degree coordinates.
+    _hasCarPosition() {
+        const { lat, lng } = this.carPosition;
+        return Number.isFinite(lat) && Number.isFinite(lng)
+            && Math.abs(lat) <= 90 && Math.abs(lng) <= 180
+            && (lat !== 0 || lng !== 0);
+    },
+
     /**
      * Draw route line from user to car
      */
     drawRoute() {
-        if (!this.map || !this.userPosition || !this.carPosition.lat) return;
+        if (!this.map || !this.userPosition || !this._hasCarPosition()) return;
         
         // Remove existing route and label
         if (this.routeLine) {
@@ -437,7 +454,7 @@ BYD.map = {
         
         const bounds = [];
         
-        if (this.carPosition.lat) {
+        if (this._hasCarPosition()) {
             bounds.push([this.carPosition.lat, this.carPosition.lng]);
         }
         
@@ -456,7 +473,7 @@ BYD.map = {
      * Center map on car
      */
     centerOnCar() {
-        if (!this.map || !this.carPosition.lat) return;
+        if (!this.map || !this._hasCarPosition()) return;
         this.map.setView([this.carPosition.lat, this.carPosition.lng], this.DEFAULT_ZOOM);
         this._setFollow(true);
     },
@@ -483,7 +500,7 @@ BYD.map = {
     resumeFollow(panNow = true) {
         this._clearFollowTimer();
         this._setFollow(true);
-        if (!this.map || !this.carPosition.lat) return;
+        if (!this.map || !this._hasCarPosition()) return;
         this._lastFollowLatLng = [this.carPosition.lat, this.carPosition.lng];
         if (panNow) this.map.panTo(this._lastFollowLatLng);
     },
@@ -547,6 +564,12 @@ BYD.map = {
                     L.DomEvent.preventDefault(e);
                     self.toggleFollow();
                 });
+                // An anchor activates on Enter, but needs explicit Space support as a button.
+                L.DomEvent.on(a, 'keydown', (e) => {
+                    if (e.key !== ' ' && e.keyCode !== 32) return;
+                    L.DomEvent.preventDefault(e);
+                    if (!e.repeat) a.click();
+                });
                 self._followBtn = a;
                 return bar;
             }
@@ -559,7 +582,7 @@ BYD.map = {
      * Open Google Maps with directions to car
      */
     openDirections() {
-        if (!this.carPosition.lat) {
+        if (!this._hasCarPosition()) {
             BYD.utils && BYD.utils.toast(
                 BYD.i18n.t('map.car_location_unavailable') || 'Car location not available', 'error');
             return;
@@ -601,6 +624,9 @@ BYD.map = {
         }
         if (meters < 1000) {
             return Math.round(meters) + ' m';
+        }
+        if (typeof BYD !== 'undefined' && BYD.units && BYD.units.num) {
+            return BYD.units.num(meters / 1000, 1) + ' km';
         }
         return (meters / 1000).toFixed(1) + ' km';
     },

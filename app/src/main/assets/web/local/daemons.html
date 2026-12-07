@@ -5,10 +5,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title data-i18n="daemons.page_title">Daemons — OverDrive</title>
     <link rel="icon" type="image/webp" href="../shared/app-icon-dark.webp">
-    <script src="../shared/theme.js?v=12"></script>
-    <script src="../shared/app-shell.js?v=26"></script>
-    <link rel="stylesheet" href="../shared/styles.css?v=38">
-    <link rel="stylesheet" href="../shared/revamp.css?v=2">
+    <script src="../shared/theme.js?v=14"></script>
+    <script src="../shared/app-shell.js?v=28"></script>
+    <link rel="stylesheet" href="../shared/styles.css?v=39">
+    <link rel="stylesheet" href="../shared/revamp.css?v=3">
     <link rel="stylesheet" href="../shared/daemons.css?v=2">
 </head>
 <body class="r-settings">
@@ -41,11 +41,60 @@
                 </div>
                 <div class="card">
                     <div class="card-header">
+                        <div class="card-title"><span data-i18n="daemons.wifi_auto_enable_title">Wi-Fi</span></div>
+                    </div>
+                    <div class="card-body">
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-name" id="wifiAutoEnableLabel" data-i18n="daemons.wifi_auto_enable_title">Wi-Fi</div>
+                                <div class="setting-desc" id="wifiAutoEnableDesc" data-i18n="daemons.wifi_auto_enable_desc">Turns Wi-Fi on or off now. When off, OverDrive's sentry daemons will not turn it back on.</div>
+                            </div>
+                            <div class="setting-control">
+                                <label class="toggle-switch">
+                                    <input type="checkbox" id="wifiAutoEnable" aria-labelledby="wifiAutoEnableLabel" aria-describedby="wifiAutoEnableDesc" disabled onchange="toggleWifiAutoEnable()">
+                                    <span class="toggle-slider"></span>
+                                </label>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="card">
+                    <div class="card-header">
                         <div class="card-title"><span data-i18n="daemons.tunnel_title">Remote access tunnel</span></div>
                     </div>
                     <div class="card-body">
                         <div id="tunnelList"><p class="pr-note">—</p></div>
-                        <p class="pr-note" data-i18n="daemons.readonly_note">This page only shows status. To start, stop or set up a service, use Settings → Daemons in the OverDrive app in the car.</p>
+                        <p class="pr-note" data-i18n="daemons.service_setup_note">Service start, stop and setup remain in Settings → Daemons in the OverDrive app in the car.</p>
+                    </div>
+                </div>
+                <!-- #1670: paste the Cloudflared token here instead of typing it on the car keyboard. -->
+                <div class="card" id="cloudflaredCard">
+                    <div class="card-header">
+                        <div class="card-title"><span data-i18n="daemons.cf_title">Cloudflared tunnel</span></div>
+                        <span class="status-badge inactive" id="cfTokenBadge">—</span>
+                    </div>
+                    <div class="card-body">
+                        <div class="setting-row">
+                            <div class="setting-info">
+                                <div class="setting-name" id="cfPaidLabel" data-i18n="daemons.cf_paid">Named tunnel (your Cloudflare account)</div>
+                                <div class="setting-desc" id="cfPaidDesc" data-i18n="daemons.cf_paid_desc">Off uses a free quick tunnel with a random address. On uses the tunnel token from your Cloudflare dashboard.</div>
+                            </div>
+                            <div class="setting-control">
+                                <label class="toggle-switch">
+                                    <input type="checkbox" id="cfPaid" aria-labelledby="cfPaidLabel" aria-describedby="cfPaidDesc" disabled>
+                                    <span class="toggle-slider"></span>
+                                </label>
+                            </div>
+                        </div>
+                        <label class="setting-name" for="cfToken" data-i18n="daemons.cf_token">Tunnel token</label>
+                        <input type="password" id="cfToken" class="form-input" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="4096"
+                               style="width:100%;margin-top:6px;" placeholder="Paste a new token (leave empty to keep the saved one)">
+                        <div style="display:flex;gap:8px;margin-top:10px;flex-wrap:wrap;">
+                            <button class="pr-btn" id="cfSaveBtn" type="button" disabled data-i18n="daemons.cf_save">Save</button>
+                            <button class="pr-btn" id="cfClearBtn" type="button" disabled data-i18n="daemons.cf_clear">Remove token</button>
+                        </div>
+                        <p class="pr-note" id="cfStatus" role="status" hidden></p>
+                        <p class="pr-note" data-i18n="daemons.cf_note">Changes apply the next time Cloudflared starts. A wrong token can cut off remote access through Cloudflare until it is fixed from the car.</p>
                     </div>
                 </div>
             </div>
@@ -53,10 +102,10 @@
     </div>
     <div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
     <div id="toastContainer" class="toast-container"></div>
-    <script src="../shared/auth.js"></script>
-    <script src="../shared/core.js?v=27"></script>
-    <script src="../shared/update-flow.js?v=6"></script>
-    <script src="../shared/daemons.js?v=2"></script>
+    <script src="../shared/auth.js?v=18"></script>
+    <script src="../shared/core.js?v=33"></script>
+    <script src="../shared/update-flow.js?v=8"></script>
+    <script src="../shared/daemons.js?v=4"></script>
     <script>
         function toggleSidebar() {
             document.getElementById('sidebar').classList.toggle('open');
@@ -119,7 +168,104 @@
                 box.appendChild(row);
             });
         }
+        var wifiAutoEnableBusy = false;
+        var wifiAutoEnableAvailable = false;
+        var wifiAutoEnableReadGeneration = 0;
+        function refreshWifiAutoEnable() {
+            var input = document.getElementById('wifiAutoEnable');
+            if (!input || wifiAutoEnableBusy) return;
+            var generation = ++wifiAutoEnableReadGeneration;
+            input.disabled = true;
+            D.loadWifiAutoEnable().then(function (data) {
+                if (generation !== wifiAutoEnableReadGeneration || wifiAutoEnableBusy) return;
+                input.checked = data.autoEnable;
+                wifiAutoEnableAvailable = true;
+                input.disabled = false;
+            }).catch(function () {
+                if (generation !== wifiAutoEnableReadGeneration || wifiAutoEnableBusy) return;
+                wifiAutoEnableAvailable = false;
+                input.disabled = true;
+            });
+        }
+        function toggleWifiAutoEnable() {
+            var input = document.getElementById('wifiAutoEnable');
+            if (!input || wifiAutoEnableBusy || !wifiAutoEnableAvailable) return;
+            var enabled = input.checked;
+            var previous = !enabled;
+            if (!enabled && !window.confirm(t('daemons.wifi_auto_enable_off_confirm',
+                    'Turn Wi-Fi off? If you reach the car over Wi-Fi, this page will disconnect.'))) {
+                input.checked = previous;
+                return;
+            }
+            wifiAutoEnableBusy = true;
+            ++wifiAutoEnableReadGeneration;
+            input.disabled = true;
+            D.setWifiAutoEnable(enabled).then(function (data) {
+                if (!data || typeof data.autoEnable !== 'boolean') throw new Error('Unavailable');
+                input.checked = data.autoEnable;
+                wifiAutoEnableAvailable = true;
+                if (data.success !== true) throw new Error('Could not change Wi-Fi state');
+            }).catch(function () {
+                if (window.BYD && BYD.core && BYD.core.toast) {
+                    BYD.core.toast(t('daemons.wifi_auto_enable_failed', 'Could not change the Wi-Fi state.'), 'error');
+                }
+                return D.loadWifiAutoEnable().then(function (data) {
+                    input.checked = data.autoEnable;
+                    wifiAutoEnableAvailable = true;
+                }).catch(function () {
+                    input.checked = previous;
+                    wifiAutoEnableAvailable = false;
+                });
+            }).then(function () {
+                wifiAutoEnableBusy = false;
+                input.disabled = !wifiAutoEnableAvailable;
+            });
+        }
         var loading = false;
+        // #1670: Cloudflared token from the web. The field is write-only: the saved token is
+        // never sent to the page, only whether one exists.
+        var cfBusy = false;
+        function renderCloudflared(data) {
+            var badge = document.getElementById('cfTokenBadge');
+            badge.textContent = data.hasToken ? t('daemons.cf_token_saved', 'Token saved') : t('daemons.cf_no_token', 'No token');
+            badge.className = 'status-badge ' + (data.hasToken ? 'active' : 'inactive');
+            document.getElementById('cfPaid').checked = !!data.isPaid;
+            ['cfPaid', 'cfSaveBtn'].forEach(function (id) { document.getElementById(id).disabled = false; });
+            document.getElementById('cfClearBtn').disabled = !data.hasToken;
+        }
+        function cfStatus(text, isError) {
+            var el = document.getElementById('cfStatus');
+            el.hidden = !text;
+            el.textContent = text || '';
+            el.style.color = isError ? 'var(--danger, #e5484d)' : '';
+        }
+        function refreshCloudflared() {
+            D.loadCloudflared().then(renderCloudflared).catch(function () {
+                cfStatus(t('daemons.cf_load_failed', "Couldn't load the Cloudflared settings."), true);
+            });
+        }
+        function saveCloudflared(clear) {
+            if (cfBusy) return;
+            var paid = document.getElementById('cfPaid').checked;
+            if (clear) paid = false;
+            var input = document.getElementById('cfToken');
+            cfBusy = true;
+            ['cfSaveBtn', 'cfClearBtn'].forEach(function (id) { document.getElementById(id).disabled = true; });
+            D.saveCloudflared(paid, input.value, clear).then(function (data) {
+                if (data && data.success) {
+                    input.value = '';
+                    cfStatus(data.message || t('daemons.cf_saved', 'Saved. Applies the next time Cloudflared starts.'), false);
+                    renderCloudflared(data);
+                } else {
+                    cfStatus((data && data.error) || t('daemons.cf_save_failed', "Couldn't save the Cloudflared settings."), true);
+                    refreshCloudflared();
+                }
+            }).catch(function () {
+                cfStatus(t('daemons.cf_save_failed', "Couldn't save the Cloudflared settings."), true);
+                refreshCloudflared();
+            }).then(function () { cfBusy = false; });
+        }
+
         function refresh() {
             if (loading) return;
             loading = true;
@@ -132,10 +278,18 @@
                 BYD.i18n.init().then(function () {
                     BYD.core.init();
                     refresh();
+                    refreshWifiAutoEnable();
+                    refreshCloudflared();
+                    document.getElementById('cfToken').placeholder =
+                        t('daemons.cf_token_placeholder', 'Paste a new token (leave empty to keep the saved one)');
                 });
             }
             document.getElementById('refreshBtn').addEventListener('click', refresh);
+            document.getElementById('cfSaveBtn').addEventListener('click', function () { saveCloudflared(false); });
+            document.getElementById('cfClearBtn').addEventListener('click', function () { saveCloudflared(true); });
             setInterval(function () { if (!document.hidden) refresh(); }, 5000);
+            document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshWifiAutoEnable(); });
+            window.addEventListener('focus', refreshWifiAutoEnable);
         });
     </script>
 </body>

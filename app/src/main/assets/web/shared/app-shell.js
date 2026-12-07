@@ -100,7 +100,7 @@
         { href: 'road-sense.html',                        i18n: 'nav.road_sense',     label: 'RoadSense',      svg: '<path d="M3.2 20.2 L8.6 11 L15.4 11 L20.8 20.2 Z"/><path d="M12 12.4v1.3M12 15.7v1.6M12 18.7v1.1"/><path d="M12 3.2v2.4"/><path d="M12 7.6h.01"/>', svgExtra: 'stroke-linecap="round" stroke-linejoin="round"' },
         { href: 'widgets.html',                           i18n: 'nav.widgets',        label: 'Widgets',        svg: '<rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="18" height="8" rx="2"/>', svgExtra: 'stroke-linecap="round" stroke-linejoin="round"' },
         { href: 'widget-builder.html', browserOnly: true, i18n: 'widgetBuilder.nav', label: 'Widget Builder', svg: '<rect x="3" y="3" width="8" height="8" rx="2"/><rect x="3" y="13" width="8" height="8" rx="2"/><path d="M14 20.5l.6-2.9 5.2-5.2 2.3 2.3-5.2 5.2z"/><path d="M14 5h7M14 9h4"/>', svgExtra: 'stroke-linecap="round" stroke-linejoin="round"' },
-        { href: 'dashboard-builder.html', browserOnly: true, i18n: 'dashboardBuilder.nav', label: 'Dashboard Builder', svg: '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M5 14a4 4 0 0 1 8 0m-4 0 2-3m4-2h4m-4 4h3"/>' },
+        { href: 'dashboard-builder.html', i18n: 'dashboardBuilder.nav', label: 'Dashboard Builder', svg: '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M5 14a4 4 0 0 1 8 0m-4 0 2-3m4-2h4m-4 4h3"/>' },
         { href: 'notifications.html',                     i18n: 'nav.notifications',  label: 'Notifications',  svg: '<path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/>' },
         { href: 'service-mode.html',                       i18n: 'nav.service_mode',   label: 'Service Mode',   svg: '<path d="M12 3v3M12 18v3M3 12h3M18 12h3"/><circle cx="12" cy="12" r="6"/><path d="m9.5 12 1.7 1.7 3.4-3.4"/>' },
         { href: 'daemons.html', browserOnly: true,       i18n: 'nav.daemons',        label: 'Daemons',        svg: '<rect x="3" y="4" width="18" height="6" rx="2"/><rect x="3" y="14" width="18" height="6" rx="2"/><path d="M7 7h.01M7 17h.01"/>' },
@@ -153,7 +153,8 @@
             // aria-label doubles as the tooltip text in the collapsed-rail
             // state (see app-shell.css `.nav-link:hover::after`).
             html += '<a href="' + item.href + '" class="' + cls + '"' + aria
-                +     ' aria-label="' + item.label + '">'
+                +     ' aria-label="' + item.label + '"'
+                +     (item.i18n ? ' data-i18n-attr="aria-label:' + item.i18n + '"' : '') + '>'
                 +   '<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" ' + extra + '>'
                 +     item.svg
                 +   '</svg>'
@@ -179,7 +180,7 @@
             +       '<span class="brand-version" id="appVersion"></span>'
             +     '</div>'
             +   '</a>'
-            +   '<button class="sidebar-close" type="button" aria-label="Close menu">'
+            +   '<button class="sidebar-close" type="button" aria-label="Close menu" data-i18n-attr="aria-label:nav.close_menu">'
             +     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">'
             +       '<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>'
             +     '</svg>'
@@ -432,7 +433,7 @@
         header.className = 'mobile-header';
         header.setAttribute('data-auto-mobile-header', '1');
         header.innerHTML =
-            '<button class="menu-toggle" type="button" aria-label="Open menu" aria-expanded="false">' +
+            '<button class="menu-toggle" type="button" aria-label="Open menu" data-i18n-attr="aria-label:dashboard.aria_open_menu" aria-expanded="false">' +
               '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">' +
                 '<line x1="4" x2="20" y1="12" y2="12"/>' +
                 '<line x1="4" x2="20" y1="6" y2="6"/>' +
@@ -1092,7 +1093,7 @@
             }
 
             var s = document.createElement('script');
-            s.src = '../shared/ev-card-3d.js?v=3';
+            s.src = '../shared/ev-card-3d.js?v=4';
             s.async = true;
             s.setAttribute('data-overdrive-ev-card-3d', '1');
             s.onload = instantiate;
@@ -1654,7 +1655,7 @@
             var created = !vendorScript;
             if (created) {
                 vendorScript = document.createElement('script');
-                vendorScript.src = '../shared/ev-card-3d.js?v=3';
+                vendorScript.src = '../shared/ev-card-3d.js?v=4';
                 vendorScript.async = true;
                 vendorScript.setAttribute('data-overdrive-ev-card-3d', '1');
             }
@@ -1856,7 +1857,7 @@
         if (document.querySelector('script[data-overdrive-search]')) return;
         ensureSearchCss();
         var s = document.createElement('script');
-        s.src = '../shared/search.js?v=3';
+        s.src = '../shared/search.js?v=4';
         s.setAttribute('data-overdrive-search', '1');
         s.async = false;
         var ref = document.querySelector('script[src*="app-shell.js"]');

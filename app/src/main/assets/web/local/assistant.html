@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <title data-i18n="app.assistant_title">Assistant - OverDrive</title>
     <link rel="icon" type="image/webp" href="../shared/app-icon-dark.webp">
-    <script src="../shared/theme.js?v=12"></script>
-    <script src="../shared/app-shell.js?v=26"></script>
+    <script src="../shared/theme.js?v=14"></script>
+    <script src="../shared/app-shell.js?v=28"></script>
     <script>
         window.OT_TABS = [
             { id: 'assistant', label: 'Assistant', i18n: 'genai.tab_assistant', svg: '<path d="M21 15a4 4 0 0 1-4 4H8l-5 3V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4z"/>' },
@@ -20,8 +20,8 @@
         };
     </script>
     <script src="../shared/app-tabs.js?v=4"></script>
-    <link rel="stylesheet" href="../shared/styles.css?v=38">
-    <link rel="stylesheet" href="../shared/revamp.css?v=2">
+    <link rel="stylesheet" href="../shared/styles.css?v=39">
+    <link rel="stylesheet" href="../shared/revamp.css?v=3">
     <style>
         /* Summary tile: the existing status block styled as the mock's .r-hero.
            genai.js colours the icon inline, so its chip stays tonal instead of solid primary. */
@@ -1026,6 +1026,8 @@
                                 <div class="ai-runtime-item"><span data-i18n="voice_assistant.local_engine">Local commands</span><strong id="voiceLocalEngine">—</strong></div>
                                 <div class="ai-runtime-item"><span data-i18n="voice_assistant.wakes">Wake-ups</span><strong id="voiceWakes">—</strong></div>
                                 <div class="ai-runtime-item"><span data-i18n="voice_assistant.handled">Commands</span><strong id="voiceHandled">—</strong></div>
+                                <div class="ai-runtime-item" id="voiceEngineItem" hidden><span data-i18n="voice_assistant.engine_health">Audio engine</span><strong id="voiceEngineHealth">—</strong></div>
+                                <div class="ai-runtime-item" id="voiceEchoItem" hidden><span data-i18n="voice_assistant.echo_health">Echo cancelling</span><strong id="voiceEchoHealth">—</strong></div>
                             </div>
                             <div class="ai-inline-note" id="voiceRuntimeNote" hidden></div>
 
@@ -1127,6 +1129,17 @@
                                         <label class="md-label" for="voiceFollowUp" data-i18n="voice_assistant.follow_up">Follow-up window</label>
                                     </div>
                                     <span class="md-supporting" data-i18n="voice_assistant.follow_up_hint">How long OverDrive keeps listening for another command without the wake word.</span>
+                                </div>
+                                <div class="md-field">
+                                    <div class="md-field-box">
+                                        <select class="md-input" id="voicePatience" disabled>
+                                            <option value="quick" data-i18n="voice_assistant.patience_quick">Quick</option>
+                                            <option value="normal" data-i18n="voice_assistant.patience_normal">Normal</option>
+                                            <option value="relaxed" data-i18n="voice_assistant.patience_relaxed">Relaxed</option>
+                                        </select>
+                                        <label class="md-label" for="voicePatience" data-i18n="voice_assistant.patience">Wait before answering</label>
+                                    </div>
+                                    <span class="md-supporting" data-i18n="voice_assistant.patience_hint">How long a pause ends your request. Choose Relaxed if OverDrive answers before you finish.</span>
                                 </div>
                                 <div class="md-field">
                                     <div class="md-field-box">
@@ -1284,12 +1297,12 @@
     <div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
     <div id="toastContainer" class="toast-container"></div>
 
-    <script src="../shared/auth.js"></script>
-    <script src="../shared/core.js?v=27"></script>
-    <script src="../shared/update-flow.js?v=6"></script>
-    <script src="../shared/genai.js?v=16"></script>
-    <script src="../shared/voice-assistant.js?v=9"></script>
-    <script src="../shared/trip-briefing.js?v=2"></script>
+    <script src="../shared/auth.js?v=18"></script>
+    <script src="../shared/core.js?v=33"></script>
+    <script src="../shared/update-flow.js?v=8"></script>
+    <script src="../shared/genai.js?v=22"></script>
+    <script src="../shared/voice-assistant.js?v=12"></script>
+    <script src="../shared/trip-briefing.js?v=3"></script>
     <script>
         function toggleSidebar() {
             var sidebar = document.getElementById('sidebar');

@@ -1,11 +1,11 @@
 {
   "source": "release",
   "tag": "braveheart",
-  "asset": "overdrive-release-braveheart-v64.3.apk",
-  "uploaded": "2026-11-23T08:17:00Z",
-  "url": "https://github.com/yash-srivastava/Overdrive-release/releases/download/braveheart/overdrive-release-braveheart-v64.3.apk",
-  "apk_sha256": "2b8a5dcc44f81feaabb0bebee26328c33a7678547c71abfe55710095113bd78e",
-  "versionCode": 224,
-  "versionName": "64.3",
-  "build_revision": "a8643704e7902942fdba607d89d515904aa61820"
+  "asset": "overdrive-release-braveheart-v69.0.apk",
+  "uploaded": "2026-12-07T12:01:17Z",
+  "url": "https://github.com/yash-srivastava/Overdrive-release/releases/download/braveheart/overdrive-release-braveheart-v69.0.apk",
+  "apk_sha256": "9e71daf46b56d371d34e84e2fbfbb3c2c4508121688676143656428cad7e1eee",
+  "versionName": "69.0",
+  "versionCode": 238,
+  "build_revision": "f25e777e758d1b1d0c674ccf0e1cfec30677b957"
 }

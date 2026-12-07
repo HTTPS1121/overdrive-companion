@@ -7,7 +7,8 @@
 
     var LS = {
         mode: 'byd.events.view', speed: 'byd.tlview.speed', skip: 'byd.tlview.skipQuiet',
-        cont: 'byd.tlview.continue', prefer: 'byd.tlview.prefer', filter: 'byd.tlview.filter', tz: 'byd.tlview.tz'
+        cont: 'byd.tlview.continue', prefer: 'byd.tlview.prefer', filter: 'byd.tlview.filter', tz: 'byd.tlview.tz',
+        dash: 'byd.tlview.dashView', volume: 'byd.events.volume', unmuted: 'byd.events.unmuted'
     };
     var SEC = 1000, MIN = 60 * SEC, HOUR = 60 * MIN, DAY = 24 * HOUR;
     var ZOOMS = [['zoomDay', DAY], ['zoom6h', 6 * HOUR], ['zoom1h', HOUR], ['zoom10m', 10 * MIN]];
@@ -71,7 +72,9 @@
         speedTitle: 'Playback speed', speedNote: '4× and 8× play without sound',
         skipQuiet: 'Skip quiet driving', skipQuietDesc: 'Drives play at 8×, slow to 1× for events',
         continueNext: 'Continue to next event', continueNextDesc: 'Skips the empty time between clips',
-        sourceMosaic: '360°', sourceOem: 'Dashcam front', sourceSwitch: 'Switch camera source',
+        sourceMosaic: '360°', sourceOem: 'Dashcam front', sourceDash: 'Dashcam view', sourceSwitch: 'Switch camera source',
+        dashView: 'Dashcam view',
+        dashViewDesc: 'Shows the windshield camera on top and the side and rear cameras below, built from your recordings as they play, so the car does no extra work while driving. Turn off to watch one camera feed at a time.',
         nextEventIn: 'Next event in {duration}',
         emptyDay: 'No recordings on {day}', offline: "Can't reach the recorder", retry: 'Retry',
         clipError: "Couldn't play this clip", cantPlayHere: "This clip can't play in this browser", download: 'Download',
@@ -82,6 +85,9 @@
         ariaStrip: 'Timeline at {time}', ariaStripNearest: 'Timeline at {time}, nearest moment {moment}',
         ariaPlay: 'Play', ariaPause: 'Pause', ariaPrev: 'Previous event', ariaNext: 'Next event',
         ariaSpeed: 'Playback speed {speed}', ariaDate: 'Choose date and time', ariaFilter: 'Filter', ariaListView: 'List view',
+        fullscreen: 'Fullscreen', exitFullscreen: 'Exit fullscreen', share: 'Share segment', volumeTitle: 'Volume', shareUnavailable: 'No clip to share',
+        shareCopied: 'Download link copied', shareFailed: "Couldn't share this clip",
+        shareRecording: "This clip is still recording. Share it once it's saved.",
         durHm: '{h} h {m} min', durM: '{m} min', durS: '{s} s',
         watchDrive: 'Watch this drive', watchSession: 'Watch this session', rewind: 'Rewind'
     };
@@ -118,6 +124,12 @@
             v = interp(n === 1 ? en.one : en.other, { count: n });
         }
         return v;
+    }
+    // "Label: value" from the shared catalog, so each language sets its own spacing.
+    function labelValue(label, value) {
+        var v = null;
+        try { if (BYD.i18n && BYD.i18n.t) v = BYD.i18n.t('common.label_value', { label: label, value: value }); } catch (e) { v = null; }
+        return typeof v === 'string' && v !== 'common.label_value' ? v : label + ': ' + value;
     }
     function reasonText(code) { return tr('reason.' + (EN.reason[code] ? code : 'unknown')); }
     function lang() {
@@ -300,7 +312,7 @@
         if (m.seg.type === 'replay') return tr('savedReplay');
         if (m.classes.length >= 2) {
             var b = tr(KIND_KEY[m.classes[1]]);
-            if (/^en/i.test(lang())) b = b.toLowerCase();
+            if (!/^de/i.test(lang())) b = b.toLowerCase(); // German capitalises nouns
             return tr('kindAnd', { a: tr(KIND_KEY[m.classes[0]]), b: b });
         }
         if (m.classes.length === 1) return tr(KIND_KEY[m.classes[0]]);
@@ -377,15 +389,27 @@
     /** [cond] carries the ETag both ways: sent as If-None-Match, a 304 resolves UNCHANGED. A 401 goes to login here. */
     function fetchJson(url, cond) {
         var ctl = typeof AbortController === 'function' ? new AbortController() : null;
-        var timer = setTimeout(function () { if (ctl) ctl.abort(); }, FETCH_TIMEOUT_MS);
+        var timer, timeoutError;
+        // Fetch resolves at the headers, not at the end of the JSON body. Bound
+        // the whole operation, even on older WebViews without AbortController.
+        var timeout = new Promise(function (resolve, reject) {
+            timer = setTimeout(function () {
+                timeoutError = new Error('Timeline request timed out');
+                timeoutError.offline = true;
+                reject(timeoutError);
+                if (ctl) ctl.abort();
+            }, FETCH_TIMEOUT_MS);
+        });
         var headers = authHeaders();
         if (cond && cond.etag) headers['If-None-Match'] = cond.etag;
         var opts = { cache: 'no-store', headers: headers };
         if (ctl) opts.signal = ctl.signal;
         var req;
         try { req = root.fetch(url, opts); } catch (e) { req = Promise.reject(e); }
-        return Promise.resolve(req).then(function (r) {
-            clearTimeout(timer);
+        var body = Promise.resolve(req).then(function (r) {
+            // A late response on a browser without abort support must not
+            // redirect to login or process an expired request's headers.
+            if (timeoutError) throw timeoutError;
             if (r && r.status === 304 && cond && cond.etag) return UNCHANGED;
             if (!r || !r.ok) {
                 var err = new Error('http ' + (r ? r.status : 0));
@@ -397,10 +421,16 @@
             if (cond) cond.etag = (r.headers && r.headers.get('ETag')) || null;
             return r.json();
         }, function (e) {
-            clearTimeout(timer);
             var err = new Error('offline');
             err.offline = true;
             err.cause = e;
+            throw err;
+        });
+        return Promise.race([body, timeout]).then(function (value) {
+            clearTimeout(timer);
+            return value;
+        }, function (err) {
+            clearTimeout(timer);
             throw err;
         });
     }
@@ -556,10 +586,11 @@
         spans: { land: 6 * HOUR, port: 2 * HOUR }, range: null, minMs: Date.now() - DAYS_BACK * DAY,
         scrubbing: false, wasPlaying: false, touched: false, deep: null, pendingFile: null, pendingDefault: false, pendingDay: null,
         playerWin: null, item: null, itemId: null, spec: null, families: [], activeFamily: null,
-        data: null, dataRev: 0, moments: [], momentsById: {}, activeId: null, rowEls: {}, listSig: '', titleSig: '',
+        dashPref: true, dashOn: true, dashOffered: false, dashActive: false, dashPrefRead: false,
+        data: null, dataRev: 0, stripMoments: null, moments: [], momentsById: {}, activeId: null, rowEls: {}, listSig: '', titleSig: '',
         camLayout: null, objSig: '', menu: null, menuAnchor: null, hideTimer: null, uiTimer: null, uiAt: 0, rowsRaf: 0,
         userScrollAt: 0, refreshTimer: null, liveKey: null, daysInfo: null, daysAt: 0, hintTo: null, bannerTimer: null,
-        rowDrag: null, suppressClickUntil: 0
+        rowDrag: null, suppressClickUntil: 0, fullscreen: false, volume: 100, muted: false, volumeAdjustable: null
     };
     var els = {};
     var store = null;
@@ -575,6 +606,9 @@
         filter: '<svg class="tlv-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M7 12h10M10 17h4"/></svg>',
         list: '<svg class="tlv-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7h11M9 12h11M9 17h11"/><path d="M4.5 7h.01M4.5 12h.01M4.5 17h.01" stroke-width="3"/></svg>',
         swap: '<svg class="tlv-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h11l-3-3M17 17H6l3 3"/></svg>',
+        fullscreen: '<svg class="tlv-stroke tlv-fsico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>',
+        fullscreenExit: '<svg class="tlv-stroke tlv-fsico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></svg>',
+        share: '<svg class="tlv-stroke" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><polyline points="16 6 12 2 8 6"/><line x1="12" y1="2" x2="12" y2="15"/></svg>',
         eq: '<span class="tlv-eq" aria-hidden="true"><i></i><i></i><i></i></span>'
     };
     var KIND_ICON = {
@@ -713,6 +747,7 @@
         els.root.hidden = false;
         V.active = true;
         if (!V.built) build();
+        else syncVolumePreference();
         applyLayout(true);
         if (!V.started) start();
         else {
@@ -758,7 +793,10 @@
                         '<button type="button" class="tlv-b2" data-tlv="prev">' + ICON.prev + '</button>' +
                         '<button type="button" class="tlv-b2 tlv-pp" data-tlv="play">' + ICON.play + '</button>' +
                         '<button type="button" class="tlv-b2" data-tlv="next">' + ICON.next + '</button>' +
+                        '<button type="button" class="tlv-b2" data-tlv="fullscreen">' + ICON.fullscreen + '</button>' +
+                        '<button type="button" class="tlv-b2" data-tlv="share">' + ICON.share + '</button>' +
                         '<button type="button" class="tlv-spd" data-tlv="speed" aria-haspopup="dialog" aria-expanded="false">1×</button>' +
+                        '<input type="range" class="tlv-volume" min="0" max="100" step="1" value="100" title="' + esc(tr('volumeTitle')) + '" aria-label="' + esc(tr('volumeTitle')) + '" hidden>' +
                     '</div>' +
                     '<div class="tlv-spdpop tlv-menu" role="dialog" tabindex="-1" hidden></div>' +
                 '</div>' +
@@ -779,7 +817,13 @@
         els.obj = q('.tlv-obj'); els.src = q('.tlv-src'); els.state = q('.tlv-state'); els.banner = q('.tlv-banner');
         els.gapCard = q('.tlv-gapcard');
         els.hint = q('.tlv-nexthint'); els.ctl = q('.tlv-ctl'); els.prev = q('[data-tlv="prev"]'); els.play = q('[data-tlv="play"]');
-        els.next = q('[data-tlv="next"]'); els.spd = q('[data-tlv="speed"]'); els.spdpop = q('.tlv-spdpop');
+        els.next = q('[data-tlv="next"]'); els.fs = q('[data-tlv="fullscreen"]'); els.share = q('[data-tlv="share"]');
+        els.spd = q('[data-tlv="speed"]'); els.spdpop = q('.tlv-spdpop'); els.volume = q('.tlv-volume');
+        initVolumeControl();
+        doc.addEventListener('fullscreenchange', onFsChange);
+        doc.addEventListener('webkitfullscreenchange', onFsChange);
+        doc.addEventListener('fullscreenerror', onFsError);
+        doc.addEventListener('webkitfullscreenerror', onFsError);
         els.panel = q('.tlv-panel'); els.chips = q('.tlv-chips'); els.zoom = q('.tlv-zoom'); els.striphost = q('.tlv-striphost');
         els.list = q('.tlv-list'); els.lt = q('.tlv-lt'); els.lc = q('.tlv-lc'); els.rows = q('.tlv-rows');
         els.vfeed = q('.tlv-vfeed'); els.vhost = q('.tlv-vhost'); els.vrows = q('.tlv-vrows');
@@ -837,6 +881,11 @@
         els.listBtn.setAttribute('aria-label', tr('ariaListView'));
         els.prev.setAttribute('aria-label', tr('ariaPrev'));
         els.next.setAttribute('aria-label', tr('ariaNext'));
+        if (els.fs) {
+            els.fs.setAttribute('aria-label', V.fullscreen ? tr('exitFullscreen') : tr('fullscreen'));
+            els.fs.setAttribute('aria-pressed', V.fullscreen ? 'true' : 'false');
+        }
+        if (els.share) els.share.setAttribute('aria-label', tr('share'));
         els.lt.textContent = tr('moments');
         els.rows.setAttribute('aria-label', tr('moments'));
         els.vrows.setAttribute('aria-label', tr('moments'));
@@ -879,7 +928,10 @@
                 b[i].setAttribute('aria-checked', on ? 'true' : 'false');
             }
             var t = m.querySelectorAll('[data-tlv="toggle"]');
-            for (var j = 0; j < t.length; j++) t[j].setAttribute('aria-checked', (t[j].getAttribute('data-v') === 'skip' ? V.skip : V.cont) ? 'true' : 'false');
+            for (var j = 0; j < t.length; j++) {
+                var id = t[j].getAttribute('data-v');
+                t[j].setAttribute('aria-checked', (id === 'skip' ? V.skip : (id === 'dash' ? V.dashPref : V.cont)) ? 'true' : 'false');
+            }
         });
     }
     function speedMenuHtml(sheet) {
@@ -892,7 +944,8 @@
         });
         return h + '</div><div class="tlv-spdnote">' + esc(tr('speedNote')) + '</div>' +
             toggleHtml('skip', tr('skipQuiet'), tr('skipQuietDesc'), V.skip) +
-            toggleHtml('cont', tr('continueNext'), tr('continueNextDesc'), V.cont);
+            toggleHtml('cont', tr('continueNext'), tr('continueNextDesc'), V.cont) +
+            toggleHtml('dash', tr('dashView'), tr('dashViewDesc'), V.dashPref);
     }
     function toggleHtml(id, title, desc, on) {
         return '<button type="button" class="tlv-tgl" role="switch" data-tlv="toggle" data-v="' + id + '" aria-checked="' + !!on + '">' +
@@ -1155,6 +1208,7 @@
         // A re-read that returned the same day changes nothing on screen (no list rebuild, no scroll jump).
         if (!same || !V.data) {
             V.dataRev++;
+            V.stripMoments = null;
             V.data = store.merged();
             V.moments = buildMoments(V.data.segments, V.data.marks);
             V.momentsById = {};
@@ -1189,10 +1243,14 @@
         }
         if (!V.strip || !V.data) return;
         var d = V.data, now = nowMs();
+        // Merged data is replaced by onStoreChange; labels are replaced by onLangChange.
+        // Keep this projection stable between clock-only refreshes.
+        if (!V.stripMoments) V.stripMoments = V.moments.map(function (m) { return { t: m.t, rec: m.id, label: m.label }; });
         call(V.strip, 'setData', {
+            reuseStatic: true,
             segments: d.segments, marks: d.marks, sessions: d.sessions, trips: d.trips, states: d.states, reaped: d.reaped,
             road: d.road, live: d.live, now: now, minMs: Math.min(V.minMs, now - HOUR), maxMs: now,
-            moments: V.moments.map(function (m) { return { t: m.t, rec: m.id, label: m.label }; })
+            moments: V.stripMoments
         });
     }
     function resolveFile() {
@@ -1328,6 +1386,57 @@
 
     // ------------------------------------------------------------------ player
 
+    function volumeAdjustable() {
+        if (typeof V.volumeAdjustable === 'boolean') return V.volumeAdjustable;
+        var ok = false;
+        try {
+            var probe = doc.createElement('video');
+            probe.volume = 0.5;
+            ok = Math.abs(probe.volume - 0.5) < 0.01;
+        } catch (e) { ok = false; }
+        V.volumeAdjustable = ok;
+        return ok;
+    }
+    function syncVolumePreference() {
+        var saved = Number(lsGet(LS.volume));
+        V.volume = isFinite(saved) && saved >= 1 && saved <= 100 ? saved : 100;
+        V.muted = lsGet(LS.unmuted) === '0';
+        if (els.volume) els.volume.value = String(V.muted ? 0 : V.volume);
+        if (V.volumeAdjustable) call(P(), 'setVolume', V.volume / 100);
+        call(P(), 'setMuted', V.muted);
+    }
+    function initVolumeControl() {
+        V.volumeAdjustable = volumeAdjustable();
+        if (els.volume) {
+            els.volume.hidden = !V.volumeAdjustable;
+            if (V.volumeAdjustable) {
+                els.volume.addEventListener('input', onVolumeInput);
+                els.volume.addEventListener('click', onVolumeClick);
+                els.volume.addEventListener('pointerdown', onVolumePointerDown);
+                els.volume.addEventListener('pointerup', showControls);
+                els.volume.addEventListener('pointercancel', showControls);
+            }
+        }
+        syncVolumePreference();
+    }
+    function onVolumeInput() {
+        var level = Math.max(0, Math.min(100, Math.round(Number(els.volume.value) || 0)));
+        V.muted = level === 0;
+        if (level > 0) {
+            V.volume = level;
+            lsSet(LS.volume, level);
+            call(P(), 'setVolume', level / 100);
+        }
+        lsSet(LS.unmuted, V.muted ? '0' : '1');
+        call(P(), 'setMuted', V.muted);
+        showControls();
+    }
+    function onVolumeClick(e) { if (e) e.stopPropagation(); }
+    function onVolumePointerDown() {
+        clearTimeout(V.hideTimer);
+        if (els.ctl) els.ctl.classList.remove('tlv-hide');
+    }
+
     function createPlayer() {
         if (V.player || !BYD.tlplayer || typeof BYD.tlplayer.create !== 'function') {
             if (!V.player) showBanner(tr('clipError'));
@@ -1346,8 +1455,11 @@
         call(p, 'setSpeed', V.speed);
         call(p, 'setSkipQuiet', V.skip);
         call(p, 'setContinue', V.cont);
-        call(p, 'setPrefer', V.prefer);
-        call(p, 'setMuted', false);
+        V.dashOn = call(p, 'setDashcamView', V.dashOn, V.dashPref) === true;
+        call(p, 'setPrefer', effPrefer());
+        if (V.volumeAdjustable) call(p, 'setVolume', V.volume / 100);
+        call(p, 'setMuted', V.muted);
+        readDashPref();
     }
     /** The player's window is a store day: it gets the store's copy (re-read unless a few seconds old), never a second fetch. */
     function playerData(win) {
@@ -1369,7 +1481,7 @@
         if (to - from > DAY) { from = clamp(t - DAY / 2, r.from, r.to - DAY); to = from + DAY; }
         V.playerWin = { key: key, from: from, to: to, at: nowMs(), segs: null, stale: false, staleFrom: null, staleTo: null };
         checkStale();
-        call(p, 'load', { from: from, to: to }, V.prefer);
+        call(p, 'load', { from: from, to: to }, effPrefer());
         // auto: playback carrying on (not a user seek), so a gap there is crossed, not held.
         call(p, 'seekWall', t, !!auto);
         if (play && V.active) call(p, 'play');
@@ -1500,9 +1612,15 @@
         updateObj();
     }
     function onSources(x) {
+        var dv = x && x.dashcam, was = V.dashActive;
         V.families = x && Array.isArray(x.families) ? x.families : [];
         V.activeFamily = x ? x.active || null : null;
+        V.dashOffered = !!(dv && dv.offered);
+        V.dashActive = !!(dv && dv.active);
+        // The player turns the mode off itself when this browser can't compose it (WebGL lost).
+        if (dv && V.dashOn && !dv.on) { V.dashOn = false; call(P(), 'setPrefer', effPrefer()); }
         renderSource();
+        if (was !== V.dashActive) layoutOverlays();
     }
     function onGap(x) {
         var to = x ? num(x.to) : null, from = x ? num(x.from) : null;
@@ -1728,7 +1846,7 @@
         var p = P();
         if (!p) return;
         // A press is a user gesture: sound that autoplay rules forced off may come back now.
-        call(p, 'setMuted', false);
+        call(p, 'setMuted', V.muted);
         if (V.playing) { V.waitTail = null; V.wasWaiting = false; V.wasPlaying = false; call(p, 'pause'); setPlaying(false); return; }
         V.nextAt = null;
         if (V.waitTail != null) {
@@ -1760,29 +1878,74 @@
     function toggleOpt(id) {
         if (id === 'skip') { V.skip = !V.skip; lsSet(LS.skip, V.skip ? 1 : 0); call(P(), 'setSkipQuiet', V.skip); }
         else if (id === 'cont') { V.cont = !V.cont; lsSet(LS.cont, V.cont ? 1 : 0); call(P(), 'setContinue', V.cont); if (V.cont) hideHint(); }
+        else if (id === 'dash') setDashPref(!V.dashPref, true);
         renderSpeed();
     }
     function isOem(f) { return /oem|dash/i.test(String(f || '')); }
+    // The remembered source; the player lets the 360° clip lead only while the dashcam view is offered.
+    function effPrefer() { return V.prefer; }
+    function applySource() {
+        if (P()) V.dashOn = call(P(), 'setDashcamView', V.dashOn, V.dashPref) === true;
+        call(P(), 'setPrefer', effPrefer());
+    }
+    // recordings.dashcamViewDefault in the unified config (shared with the app's player); localStorage mirrors it.
+    function setDashPref(on, save) {
+        V.dashPref = !!on;
+        lsSet(LS.dash, V.dashPref ? 1 : 0);
+        if (save && root.fetch) {
+            root.fetch('/api/settings/unified', {
+                method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ section: 'recordings', data: { dashcamViewDefault: V.dashPref } })
+            }).catch(function () { /* the local copy still applies here */ });
+        }
+        if (V.dashOn !== V.dashPref) { V.dashOn = V.dashPref; applySource(); }
+        renderSpeed();
+        renderSource();
+    }
+    function readDashPref() {
+        if (V.dashPrefRead || !root.fetch) return;
+        V.dashPrefRead = true;
+        root.fetch('/api/settings/unified', { cache: 'no-store', credentials: 'same-origin' })
+            .then(function (r) { return r.ok ? r.json() : null; })
+            .then(function (j) {
+                var cfg = j && (j.config || j), rec = cfg && cfg.recordings, v = rec ? rec.dashcamViewDefault : undefined;
+                if (typeof v === 'boolean' && v !== V.dashPref) setDashPref(v, false);
+            })
+            .catch(function () { /* keep the local copy */ });
+    }
     function renderSource() {
         var fams = V.families || [];
         els.src.hidden = fams.length < 2;
         if (fams.length < 2) return;
-        var label = tr(isOem(V.activeFamily || fams[0]) ? 'sourceOem' : 'sourceMosaic');
+        var label = tr(V.dashActive ? 'sourceDash' : (isOem(V.activeFamily || fams[0]) ? 'sourceOem' : 'sourceMosaic'));
         els.src.innerHTML = ICON.swap + '<span>' + esc(label) + '</span>';
-        els.src.setAttribute('aria-label', tr('sourceSwitch') + ': ' + label);
+        els.src.setAttribute('aria-label', labelValue(tr('sourceSwitch'), label));
     }
+    // 360° -> Dashcam front -> Dashcam view (when on and offered) -> 360°; a choice made here lasts this session.
     function switchSource() {
-        var next = isOem(V.activeFamily || (V.families || [])[0]) ? null : 'oemDashcam';
-        V.prefer = next;
-        lsSet(LS.prefer, next || '');
-        call(P(), 'setPrefer', next);
+        if (V.dashActive) {
+            V.dashOn = false;
+            V.prefer = null;
+            lsSet(LS.prefer, '');
+        } else if (!isOem(V.activeFamily || (V.families || [])[0])) {
+            V.dashOn = false;
+            V.prefer = 'oemDashcam';
+            lsSet(LS.prefer, 'oemDashcam');
+        } else if (V.dashPref && V.dashOffered) {
+            V.dashOn = true;
+        } else {
+            V.dashOn = false;
+            V.prefer = null;
+            lsSet(LS.prefer, '');
+        }
+        applySource();
     }
 
     // ------------------------------------------------------------------ overlays on the video
 
     function contentRect() {
         var box = els.video, W = box.clientWidth, H = box.clientHeight;
-        var v = box.querySelector('video'), c = v ? null : box.querySelector('canvas');
+        var v = box.querySelector('video.tlv-video'), c = v ? null : box.querySelector('canvas');
         var vw = v ? v.videoWidth : (c ? c.width : 0), vh = v ? v.videoHeight : (c ? c.height : 0);
         if (!vw || !vh || !W || !H) return { x: 0, y: 0, w: W, h: H };
         var s = Math.min(W / vw, H / vh);
@@ -1790,6 +1953,7 @@
     }
     function clipLayout() {
         var sp = V.spec, seg = V.item;
+        if (V.dashActive) return 'dashcam';
         if (sp && (sp.single || sp.layout === 'single')) return 'single';
         if (sp && typeof sp.layout === 'string' && LAYOUTS[sp.layout.toLowerCase()]) return sp.layout.toLowerCase();
         if (!seg) return 'standard';
@@ -1996,14 +2160,34 @@
         V.userScrollAt = 0;
         seekTo(m.start, { glide: true, play: true });
     }
-    function sortedNav() {
-        return V.moments.filter(function (m) { return momentPasses(m, V.filter); }).sort(function (a, b) { return a.start - b.start; });
+    // Store refreshes replace the moments array; language changes only edit labels.
+    // Keep just the current filtered order, not one copy for every filter.
+    function MomentNavigation() {
+        this.source = null;
+        this.filter = null;
+        this.list = [];
     }
+    MomentNavigation.prototype.find = function (moments, filter, t, dir) {
+        if (this.source !== moments || this.filter !== filter) {
+            this.list = moments.filter(function (m) { return momentPasses(m, filter); })
+                .sort(function (a, b) { return a.start - b.start; });
+            this.source = moments;
+            this.filter = filter;
+        }
+        var list = this.list, lo = 0, hi = list.length;
+        var forward = dir > 0, threshold = forward ? t + SEC : t - 2 * SEC;
+        // Preserve strict thresholds and the original first/last tie selection.
+        while (lo < hi) {
+            var mid = lo + Math.floor((hi - lo) / 2);
+            if (forward ? !(list[mid].start > threshold) : list[mid].start < threshold) lo = mid + 1;
+            else hi = mid;
+        }
+        var i = forward ? lo : lo - 1;
+        return i >= 0 && i < list.length ? list[i] : null;
+    };
+    var momentNavigation = new MomentNavigation();
     function findMoment(dir) {
-        var list = sortedNav(), t = V.playhead, i;
-        if (dir > 0) { for (i = 0; i < list.length; i++) if (list[i].start > t + SEC) return list[i]; return null; }
-        for (i = list.length - 1; i >= 0; i--) if (list[i].start < t - 2 * SEC) return list[i];
-        return null;
+        return momentNavigation.find(V.moments, V.filter, V.playhead, dir);
     }
     function jumpMoment(dir, animate) {
         var m = findMoment(dir);
@@ -2044,15 +2228,54 @@
         if (els.vrows) els.vrows.innerHTML = '';
         V.vRowEls = {};
     }
+    // Moments are newest first, and the vertical strip projects newer times above older ones.
+    // Validate ordering once per data revision; never sort or copy the moments on a frame.
+    function PortraitMomentRows() {
+        this.source = null;
+        this.ordered = false;
+    }
+    PortraitMomentRows.prototype.collect = function (list, filter, strip, height) {
+        if (this.source !== list) {
+            this.source = list;
+            this.ordered = true;
+            var previous = Infinity;
+            for (var j = 0; j < list.length; j++) {
+                var t = num(list[j].t);
+                if (t == null || t > previous) { this.ordered = false; break; }
+                previous = t;
+            }
+        }
+        var min = -ROW_H * 8, max = height + ROW_H;
+        var items = [], lo = 0, hi = list.length, ordered = this.ordered;
+        if (ordered) {
+            // Search in pixel space to preserve the exact inclusive boundary tests,
+            // including rounding at large wall-clock timestamps and duplicate times.
+            while (lo < hi) {
+                var mid = lo + Math.floor((hi - lo) / 2);
+                var p = call(strip, 'timeToPos', list[mid].t);
+                if (num(p) == null) { ordered = false; lo = 0; break; }
+                if (p < min) lo = mid + 1;
+                else hi = mid;
+            }
+        }
+        for (var i = lo; i < list.length; i++) {
+            var m = list[i];
+            if (!ordered && !momentPasses(m, filter)) continue;
+            var pos = call(strip, 'timeToPos', m.t);
+            if (num(pos) == null || pos < min) continue;
+            if (pos > max) {
+                if (ordered) break;
+                continue;
+            }
+            if (ordered && !momentPasses(m, filter)) continue;
+            items.push({ key: m.id, pos: pos });
+        }
+        return items;
+    };
+    var portraitMomentRows = new PortraitMomentRows();
     function positionRows() {
         if (V.layout !== 'port' || !V.active || !V.strip || typeof V.strip.timeToPos !== 'function') return;
-        var h = els.vfeed.clientHeight, items = [], list = V.moments, i;
-        for (i = 0; i < list.length; i++) {
-            if (!momentPasses(list[i], V.filter)) continue;
-            var pos = call(V.strip, 'timeToPos', list[i].t);
-            if (num(pos) == null || pos < -ROW_H * 8 || pos > h + ROW_H) continue;
-            items.push({ key: list[i].id, pos: pos });
-        }
+        var h = els.vfeed.clientHeight, items = portraitMomentRows.collect(V.moments, V.filter, V.strip, h), i;
         var placed = pushRows(items, ROW_H, ROW_GAP, null), keep = {}, pool = V.vRowEls || (V.vRowEls = {});
         for (i = 0; i < placed.length; i++) {
             var p = placed[i];
@@ -2323,6 +2546,141 @@
         }).join('');
     }
 
+    // ------------------------------------------------------------------ fullscreen + share
+
+    function fsTarget() { return els.player; }
+
+    function isFsActive() {
+        var el = doc.fullscreenElement || doc.webkitFullscreenElement;
+        return !!el || !!(fsTarget() && fsTarget().classList.contains('is-fullscreen'));
+    }
+
+    function refreshFsButton() {
+        if (!els.fs) return;
+        var on = isFsActive();
+        V.fullscreen = on;
+        els.fs.innerHTML = on ? ICON.fullscreenExit : ICON.fullscreen;
+        els.fs.setAttribute('aria-label', tr(on ? 'exitFullscreen' : 'fullscreen'));
+        els.fs.setAttribute('aria-pressed', on ? 'true' : 'false');
+        if (els.root) els.root.classList.toggle('tlv-fs-on', on);
+        doc.documentElement.classList.toggle('tlv-fs-on', on);
+    }
+
+    function onFsChange() { refreshFsButton(); }
+
+    var fsPending = 0;
+
+    function fsFallback() {
+        var box = fsTarget();
+        if (!box) return;
+        box.classList.add('is-fullscreen');
+        refreshFsButton();
+    }
+
+    function onFsError() {
+        if (fsPending) { clearTimeout(fsPending); fsPending = 0; }
+        fsFallback();
+    }
+
+    function exitFullscreen() {
+        var box = fsTarget();
+        if (!box) return;
+        if (fsPending) { clearTimeout(fsPending); fsPending = 0; }
+        if (box.classList.contains('is-fullscreen')) {
+            box.classList.remove('is-fullscreen');
+        } else if (doc.fullscreenElement && doc.exitFullscreen) {
+            var p = doc.exitFullscreen();
+            if (p && p.catch) p.catch(function () {});
+        } else if (doc.webkitFullscreenElement && doc.webkitExitFullscreen) {
+            doc.webkitExitFullscreen();
+        }
+        refreshFsButton();
+    }
+
+    function toggleFullscreen() {
+        var box = fsTarget();
+        if (!box) return;
+        if (isFsActive()) { exitFullscreen(); return; }
+        try {
+            var p = box.requestFullscreen ? box.requestFullscreen()
+                : box.webkitRequestFullscreen ? box.webkitRequestFullscreen() : null;
+            if (p && p.catch) p.catch(onFsError);
+            else if (!box.requestFullscreen && !box.webkitRequestFullscreen) { fsFallback(); return; }
+        } catch (e) { fsFallback(); return; }
+        // A refused request can also fail silently: fall back if nothing happened.
+        fsPending = setTimeout(function () {
+            fsPending = 0;
+            if (!isFsActive()) fsFallback();
+        }, 600);
+    }
+
+    function segFilename(seg) {
+        if (!seg || !seg.id) return 'recording.mp4';
+        return String(seg.id).replace(/[^a-f0-9]/gi, '') + '.mp4';
+    }
+
+    function downloadSegment(url, name) {
+        if (!url) return;
+        var a = doc.createElement('a');
+        a.href = url;
+        a.download = name;
+        doc.body.appendChild(a);
+        a.click();
+        doc.body.removeChild(a);
+    }
+
+    function shareCurrentSegment() {
+        var seg = V.item;
+        if (!seg || seg.available === false || !seg.videoUrl) {
+            if (BYD.utils && BYD.utils.toast) BYD.utils.toast(tr('shareUnavailable'), 'warning');
+            return;
+        }
+        if (seg.end == null) {
+            if (BYD.utils && BYD.utils.toast) BYD.utils.toast(tr('shareRecording'), 'warning');
+            return;
+        }
+        // Keep every asynchronous fallback tied to the clip selected at the tap.
+        var url = seg.videoUrl;
+        var name = segFilename(seg);
+        var nav = root.navigator;
+        var canShareFiles = false;
+        try {
+            canShareFiles = !!(nav && nav.share && nav.canShare && root.File
+                && nav.canShare({ files: [new File([''], name, { type: 'video/mp4' })] }));
+        } catch (e) { canShareFiles = false; }
+        var shareFiles = function (file) {
+            if (!nav.canShare({ files: [file] })) return false;
+            return nav.share({ files: [file], title: name }).then(function () { return true; }).catch(function () { return false; });
+        };
+        (canShareFiles ? fetch(url) : Promise.resolve(null)).then(function (resp) {
+            if (!resp) return false;
+            if (!resp.ok) throw new Error('fetch');
+            return resp.blob().then(function (blob) {
+                var file = new File([blob], name, { type: blob.type || 'video/mp4' });
+                return shareFiles(file);
+            });
+        }).then(function (shared) {
+            if (shared) return true;
+            if (root.navigator && root.navigator.share) {
+                var link = ((root.location && root.location.origin) || '') + url;
+                return root.navigator.share({ title: name, url: link }).then(function () { return true; }).catch(function () { return false; });
+            }
+            return false;
+        }).then(function (shared) {
+            if (shared) return;
+            var link = ((root.location && root.location.origin) || '') + url;
+            if (root.navigator && root.navigator.clipboard && root.navigator.clipboard.writeText) {
+                return root.navigator.clipboard.writeText(link).then(function () {
+                    if (BYD.utils && BYD.utils.toast) BYD.utils.toast(tr('shareCopied'), 'success');
+                }).catch(function () { downloadSegment(url, name); });
+            }
+            downloadSegment(url, name);
+        }).catch(function () {
+            if (BYD.utils && BYD.utils.toast) BYD.utils.toast(tr('shareFailed'), 'error');
+            downloadSegment(url, name);
+        });
+    }
+
     // ------------------------------------------------------------------ input
 
     function onClick(e) {
@@ -2333,6 +2691,8 @@
             case 'play': V.touched = true; togglePlay(); break;
             case 'prev': jumpMoment(-1, true); break;
             case 'next': jumpMoment(1, true); break;
+            case 'fullscreen': toggleFullscreen(); break;
+            case 'share': shareCurrentSegment(); break;
             case 'speed': toggleSpeedMenu(); break;
             case 'setspeed': setSpeed(+v); break;
             case 'toggle': toggleOpt(v); break;
@@ -2361,7 +2721,11 @@
         var modal = doc.getElementById('videoModal');
         if (modal && modal.classList.contains('active')) return;
         var t = e.target, tag = (t && t.tagName) || '';
-        if (e.key === 'Escape') { if (closeMenus()) e.preventDefault(); return; }
+        if (e.key === 'Escape') {
+            if (isFsActive()) { exitFullscreen(); e.preventDefault(); return; }
+            if (closeMenus()) e.preventDefault();
+            return;
+        }
         if (/^(input|textarea|select)$/i.test(tag) || (t && t.isContentEditable)) return;
         if (V.menu && isInMenu(t)) return;
         var onButton = /^(button|a)$/i.test(tag);
@@ -2378,6 +2742,10 @@
                 togglePlay();
                 break;
             case '1': case '2': case '4': case '8': setSpeed(+e.key); break;
+            case 'f': case 'F':
+                if (onButton) return;
+                toggleFullscreen();
+                break;
             default: return;
         }
         e.preventDefault();
@@ -2392,6 +2760,8 @@
         V.skip = lsGet(LS.skip) === '1';
         V.cont = lsGet(LS.cont) !== '0';
         V.prefer = lsGet(LS.prefer) || null;
+        V.dashPref = lsGet(LS.dash) !== '0';
+        V.dashOn = V.dashPref;
         var f = lsGet(LS.filter);
         V.filter = FILTERS[f] ? f : 'all';
     }
@@ -2456,6 +2826,7 @@
         timeFmtCache = {};
         renderTexts();
         V.moments.forEach(function (m) { m.label = momentKind(m); });
+        V.stripMoments = null;
         pushStripData();
         clearVRows();
         scheduleRows();
@@ -2471,7 +2842,8 @@
             addDaysKey: addDaysKey, parseFilename: parseFilename, matchFileSegment: matchFileSegment,
             buildMoments: buildMoments, momentKind: momentKind, momentPasses: momentPasses, momentMeta: momentMeta,
             segClasses: segClasses, pushRows: pushRows, fmtSpan: fmtSpan, fmtClipDur: fmtClipDur, FILTERS: FILTERS,
-            Store: Store, normalizeWindow: normalizeWindow
+            Store: Store, normalizeWindow: normalizeWindow, MomentNavigation: MomentNavigation,
+            PortraitMomentRows: PortraitMomentRows
         }
     };
 

@@ -80,12 +80,15 @@ window.AudioLibrary = (function () {
                 var play = document.createElement('button');
                 play.className = 'btn btn-secondary';
                 play.textContent = tr('automation.audio_preview', 'Preview');
+                // Include the filename when a screen reader announces the action out of row context.
+                play.setAttribute('aria-label', play.textContent + ': ' + s.name);
                 play.onclick = function () { preview(s.name); };
                 ctl.appendChild(play);
 
                 var del = document.createElement('button');
                 del.className = 'btn btn-danger-ghost';
                 del.textContent = tr('automation.audio_delete', 'Delete');
+                del.setAttribute('aria-label', del.textContent + ': ' + s.name);
                 del.onclick = function () { remove(s.name); };
                 ctl.appendChild(del);
 
@@ -97,9 +100,15 @@ window.AudioLibrary = (function () {
 
     function formatSize(bytes) {
         if (!bytes && bytes !== 0) return '';
-        if (bytes < 1024) return bytes + ' B';
-        if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(0) + ' KB';
-        return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
+        if (bytes < 1024) return size(bytes, 'B', 0);
+        if (bytes < 1024 * 1024) return size(bytes / 1024, 'KB', 0);
+        return size(bytes / (1024 * 1024), 'MB', 1);
+    }
+
+    // "1,2 Mo" in French through the shared storage units; English without core.js.
+    function size(value, unit, decimals) {
+        if (window.BYD && BYD.units && BYD.units.size) return BYD.units.size(value, unit, decimals);
+        return value.toFixed(decimals) + ' ' + unit;
     }
 
     function upload(file) {

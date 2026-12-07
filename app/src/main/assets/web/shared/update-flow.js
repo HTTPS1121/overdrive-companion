@@ -152,6 +152,7 @@
         a.id = 'navUpdateLink';
         // aria-label doubles as the tooltip text in collapsed-rail variants.
         a.setAttribute('aria-label', 'Check for Updates');
+        a.setAttribute('data-i18n-attr', 'aria-label:update.check_for_updates');
         a.innerHTML =
             '<svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' +
             '<polyline points="23 4 23 10 17 10"/>' +
@@ -1032,7 +1033,9 @@
         var now = Date.now();
         var last = 0;
         try { last = parseInt(localStorage.getItem('upd_lastAutoCheck') || '0', 10) || 0; } catch (e) {}
-        if (now - last < CHECK_THROTTLE_MS) return;
+        // A persisted timestamp can be in the future after a clock correction.
+        var age = now - last;
+        if (last > 0 && age >= 0 && age < CHECK_THROTTLE_MS) return;
         try { localStorage.setItem('upd_lastAutoCheck', String(now)); } catch (e) {}
 
         var accOff = !(status && status.acc);
@@ -1134,7 +1137,7 @@
         try {
             var d = new Date(iso);
             if (!isNaN(d.getTime())) {
-                return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' });
+                return d.toLocaleDateString(BYD.i18n.getLang(), { year: 'numeric', month: 'short', day: 'numeric' });
             }
         } catch (e) {}
         return String(iso).split('T')[0];

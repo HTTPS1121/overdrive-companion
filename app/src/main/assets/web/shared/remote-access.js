@@ -20,14 +20,15 @@ var RemoteAccess = (function () {
         safeZones: [], safeZoneIds: [], safeZonesReady: false, safeZonesError: '', safeZonesRequest: null,
         safeZonesValidationError: false
     };
+    var bleProbeSession = null, bleProbePending = false;
     var fields = [
         'raDeviceSelect', 'raNearThreshold', 'raAwayThreshold', 'raMedianSeconds',
         'raDwellSeconds', 'raCooldownSeconds', 'raNearWindowSeconds', 'raNearDwellSeconds', 'raLearningMode',
         'raUnlockOnArrival', 'raLockOnDeparture', 'raKeepBluetoothOn',
         'raNotifyPush', 'raNotifyTelegram', 'raAdvancedMode', 'raUnlockTrigger', 'raKeyFobEnabled', 'raKeyFobLockEnabled',
         'raKeyFobLockSamples', 'raLockWaitsForKeyAbsence',
-        'raPhonePriority', 'raLockWithKeyInside',
-        'raParkedBluetoothSafeZones',
+        'raPhonePriority', 'raLockWithKeyInside', 'raKeyFobD50fExperiment', 'raKeyFobD50fLock',
+        'raParkedBluetoothSafeZones', 'raParkedPhoneAudioOff',
         'raKeyFobLockSeconds', 'raRestrictLockSafeZones', 'raRestrictUnlockSafeZones', 'raCloudFallback',
         'raConfirmWithVehicle', 'raRelockGraceSeconds', 'raPostLockQuietSeconds',
         'raKeyFobUnlockNear'
@@ -110,6 +111,11 @@ var RemoteAccess = (function () {
         var value = window.BYD && BYD.i18n ? BYD.i18n.t('remote_access.' + key, vars) : null;
         return typeof value !== 'string' || !value || value === 'remote_access.' + key ? fill(fallback, vars) : value;
     }
+    // "Label: value" with the page language's punctuation.
+    function labelValue(label, value) {
+        var text = window.BYD && BYD.i18n ? BYD.i18n.t('common.label_value', { label: label, value: value }) : null;
+        return typeof text === 'string' && text && text !== 'common.label_value' ? text : label + ': ' + value;
+    }
     var DOOR_KEYS = { 'front-left door': 'front_left', 'front-right door': 'front_right', 'rear-left door': 'rear_left',
         'rear-right door': 'rear_right', hood: 'hood', trunk: 'trunk' };
     function doorListText(value) {
@@ -120,17 +126,21 @@ var RemoteAccess = (function () {
         }).join(', ');
     }
     // The vehicle reports English texts plus an optional <field>Key/<field>Args/<field>ArgKeys code
-    // (RemoteAccessMessageCodes). Translate the code; anything without one stays as reported.
+    // (RemoteAccessMessageCodes), and <field>ArgCodes for a coded argument with its own arguments.
+    // Translate the code; anything without one stays as reported.
     function serverText(item, field, fallback) {
         var english = item && typeof item[field] === 'string' && item[field] ? item[field] : fallback || '';
         var key = item && item[field + 'Key'];
         if (typeof key !== 'string' || !/^[a-z0-9_]+$/.test(key)) return english;
         var args = item[field + 'Args'] || {}, argKeys = item[field + 'ArgKeys'] || {}, vars = {};
+        var argCodes = item[field + 'ArgCodes'] || {};
         Object.keys(args).forEach(function (name) {
-            var value = args[name] == null ? '' : String(args[name]);
+            var value = args[name] == null ? '' : String(args[name]), nested = argCodes[name];
             if (name === 'doors') value = doorListText(value);
             else if (typeof argKeys[name] === 'string' && /^[a-z0-9_]+$/.test(argKeys[name]))
                 value = tr('server.' + argKeys[name], value);
+            else if (nested && typeof nested === 'object')
+                value = serverText({ text: value, textKey: nested.key, textArgs: nested.args, textArgKeys: nested.argKeys }, 'text');
             vars[name] = value;
         });
         var translated = window.BYD && BYD.i18n ? BYD.i18n.t('remote_access.server.' + key, vars) : null;
@@ -175,15 +185,29 @@ var RemoteAccess = (function () {
         return fetch(path, options).then(function (response) {
             if (response.status === 401) { redirectAuth(); throw new Error(tr('session_expired', 'Session expired')); }
             return response.json().then(function (data) {
-                if (!response.ok || data.success === false)
-                    throw new Error(serverText(data, 'error', tr('request_failed', 'Request failed ({status})', { status: response.status })));
+                if (!response.ok || data.success === false) {
+                    var failure = new Error(serverText(data, 'error', tr('request_failed', 'Request failed ({status})', { status: response.status })));
+                    failure.status = response.status;
+                    throw failure;
+                }
                 return data;
+            }, function () {
+                // A reply without JSON: never show the browser's parse error.
+                var failure = new Error(tr('request_failed', 'Request failed ({status})', { status: response.status }));
+                failure.status = response.status;
+                throw failure;
             });
+        }, function () {
+            // A dropped link rejects fetch() with the browser's own English text.
+            var text = window.BYD && BYD.i18n ? BYD.i18n.t('offline.car_unreachable') : null;
+            throw new Error(typeof text === 'string' && text && text !== 'offline.car_unreachable' ? text :
+                "Can't reach the car. The command may not have been delivered.");
         });
     }
     function api(path, body) { return requestJson(API + path, body); }
     function setBusy(busy) {
         state.saving = busy;
+        if (busy) stopBleProbe();
         el('raMasterToggle').disabled = !state.ready || busy;
         el('raSaveBtn').disabled = !state.ready || busy;
         el('raRefreshBtn').disabled = busy;
@@ -215,6 +239,8 @@ var RemoteAccess = (function () {
         el('raUnlockOnArrival').checked = !!config.unlockEnabled;
         el('raUnlockTrigger').value = config.unlockTrigger === 'near' ? 'near' : 'away_to_near';
         el('raKeyFobEnabled').checked = config.keyFobEnabled === true;
+        el('raKeyFobD50fExperiment').checked = config.keyFobD50fExperiment === true;
+        el('raKeyFobD50fLock').checked = config.keyFobD50fExperiment === true && config.keyFobD50fLock === true;
         el('raKeyFobLockEnabled').checked = config.keyFobEnabled === true && config.keyFobLockEnabled === true;
         el('raPhonePriority').checked = config.keyFobEnabled === true && config.phonePriority === true;
         el('raLockWithKeyInside').checked = config.keyFobEnabled === true && config.lockWithKeyInside === true;
@@ -222,6 +248,7 @@ var RemoteAccess = (function () {
         el('raRestrictLockSafeZones').checked = config.restrictLockToOutsideSafeZones === true;
         el('raRestrictUnlockSafeZones').checked = config.restrictUnlockToOutsideSafeZones === true;
         el('raParkedBluetoothSafeZones').checked = config.parkedBluetoothSafeZoneEnabled === true;
+        el('raParkedPhoneAudioOff').checked = config.parkedPhoneAudioOff === true;
         state.safeZoneIds = Array.isArray(config.proximitySafeZoneIds) ? config.proximitySafeZoneIds.slice(0, 10) : [];
         el('raNotifyPush').checked = !!config.notifyPush;
         el('raNotifyTelegram').checked = !!config.notifyTelegram;
@@ -318,8 +345,8 @@ var RemoteAccess = (function () {
             input.disabled = unavailable;
             input.setAttribute('data-zone-id', id);
             input.setAttribute('aria-label', missing ?
-                tr('safe_zones_missing_label', 'Remove missing safe location') + ': ' + id :
-                tr('safe_zones_select_label', 'Select safe location') + ': ' + (zone.name || id));
+                labelValue(tr('safe_zones_missing_label', 'Remove missing safe location'), id) :
+                labelValue(tr('safe_zones_select_label', 'Select safe location'), zone.name || id));
             var copyNode = document.createElement('span');
             var name = document.createElement('strong');
             name.textContent = missing ? tr('safe_zones_missing', 'Missing safe location') + ' · ' + id : zone.name || id;
@@ -422,18 +449,22 @@ var RemoteAccess = (function () {
                 kind = 'inside'; title = tr('safe_zones_inside', 'Inside selected safe zone');
                 if (restrictBluetooth) {
                     if (parkedBluetooth.safeZoneDisableRequested === true
+                            && bluetoothRuntime.safeZoneDisabled === true && bluetoothRuntime.state === 10
+                            && parkedBluetooth.departureOnly === true) {
+                        detail = tr('safe_zones_bluetooth_disabled_walk_away_detail', "The walk-away is confirmed and OverDrive's parked Bluetooth keep-alive radio is off. The radio is restored if a door opens, the vehicle starts, or this location is no longer confirmed.");
+                    } else if (parkedBluetooth.safeZoneDisableRequested === true
                             && bluetoothRuntime.safeZoneDisabled === true && bluetoothRuntime.state === 10) {
                         detail = tr('safe_zones_bluetooth_disabled_detail', "The walk-away lock is confirmed and OverDrive's parked Bluetooth keep-alive radio is off. The radio is restored if the vehicle is unlocked, a door opens, the vehicle starts, or this location is no longer confirmed.");
                     } else if (parkedBluetooth.safeZoneDisableRequested === true
                             && bluetoothRuntime.bluetoothEnabled === true && bluetoothRuntime.radioOwned !== true) {
-                        detail = tr('safe_zones_bluetooth_owner_detail', "The walk-away lock is confirmed, but Bluetooth was enabled outside OverDrive's radio lease, so it remains on.");
+                        detail = tr('safe_zones_bluetooth_owner_detail', "The walk-away is confirmed, but Bluetooth was enabled outside OverDrive's radio lease, so it remains on.");
                     } else if (parkedBluetooth.safeZoneDisableRequested !== true
                             && bluetoothRuntime.safeZoneDisabled === true) {
                         detail = tr('safe_zones_bluetooth_restore_detail', 'The safe-zone override has cleared; Bluetooth restoration is pending.');
                     } else if (parkedBluetooth.walkAwayLockConfirmed !== true) {
-                        detail = tr('safe_zones_bluetooth_waiting_lock_detail', 'Bluetooth remains available until OverDrive confirms the phone walk-away lock.');
+                        detail = tr('safe_zones_bluetooth_waiting_lock_detail', 'Bluetooth remains available until OverDrive confirms the phone walk-away.');
                     } else {
-                        detail = tr('safe_zones_bluetooth_waiting_detail', 'The lock is confirmed, but OverDrive is waiting for current vehicle and radio state to allow the safe-zone override.');
+                        detail = tr('safe_zones_bluetooth_waiting_detail', 'The walk-away is confirmed, but OverDrive is waiting for current vehicle and radio state to allow the safe-zone override.');
                     }
                     if (restrictLock || restrictUnlock)
                         detail = actions + ' ' + tr('safe_zones_paused_suffix', 'paused by your saved restrictions.') + ' ' + detail;
@@ -521,6 +552,7 @@ var RemoteAccess = (function () {
     function updateAdvancedView() {
         var advanced = el('raAdvancedMode').checked;
         el('remoteAccessPage').classList.toggle('ra-advanced-mode', advanced);
+        if (!advanced) stopBleProbe();
         text('raCalibrationDetail', advanced && !(state.config && state.config.advancedMode) ?
             tr('calibration_save_advanced', 'Save Advanced mode before capturing your phone signal.') :
             tr('calibration_detail', 'Captures fill this phone\'s draft thresholds. Edit them as needed, then Save rules.'));
@@ -674,12 +706,18 @@ var RemoteAccess = (function () {
             restrictLockToOutsideSafeZones: el('raRestrictLockSafeZones').checked,
             restrictUnlockToOutsideSafeZones: el('raRestrictUnlockSafeZones').checked,
             parkedBluetoothSafeZoneEnabled: el('raParkedBluetoothSafeZones').checked,
+            parkedPhoneAudioOff: el('raParkedPhoneAudioOff').checked,
             proximitySafeZoneIds: state.safeZoneIds.slice()
         };
         config.notifyPush = el('raNotifyPush').checked;
         config.notifyTelegram = el('raNotifyTelegram').checked;
         config.advancedMode = el('raAdvancedMode').checked;
         config.cloudFallback = el('raCloudFallback').checked;
+        // #1860: sent only where the server offers the D50F experiment switch.
+        if (d50fExperimentOffered()) {
+            config.keyFobD50fExperiment = el('raKeyFobD50fExperiment').checked;
+            config.keyFobD50fLock = config.keyFobD50fExperiment && el('raKeyFobD50fLock').checked;
+        }
         config.phones = state.phones.map(copy);
         if (!config.advancedMode) {
             // Basic mode runs server defaults while retaining the user's
@@ -764,11 +802,17 @@ var RemoteAccess = (function () {
         renderSafeZoneChoices();
     }
     function updateUnlockTrigger() {
+        el('raKeyFobOnlySetup').disabled = !keyFobOnlySetupAvailable();
         var near = el('raUnlockTrigger').value === 'near';
         // 20 Oct: the phones' trigger is an Advanced control; normal mode runs the default (near).
         el('raUnlockTrigger').disabled = !state.ready || state.saving || !el('raUnlockOnArrival').checked ||
             !el('raAdvancedMode').checked;
         var fobDraft = el('raKeyFobEnabled').checked;
+        el('raKeyFobD50fRule').hidden = !d50fExperimentOffered();
+        el('raKeyFobD50fExperiment').disabled = !state.ready || state.saving || !d50fExperimentOffered();
+        el('raKeyFobD50fLockRule').hidden = !d50fExperimentOffered();
+        el('raKeyFobD50fLock').disabled = !state.ready || state.saving || !d50fExperimentOffered()
+            || !el('raKeyFobD50fExperiment').checked;
         var fob = fobDraft && supports('keyFob');
         var fobLock = fob && supports('keyFobLock') && el('raKeyFobLockEnabled').checked;
         // Keep saved preferences intact, but allow unavailable sources to be turned off.
@@ -788,12 +832,13 @@ var RemoteAccess = (function () {
         el('raRestrictUnlockSafeZones').disabled = !state.ready || state.saving ||
             !el('raUnlockOnArrival').checked && !el('raRestrictUnlockSafeZones').checked;
         el('raParkedBluetoothSafeZones').disabled = !state.ready || state.saving;
+        el('raParkedPhoneAudioOff').disabled = !state.ready || state.saving;
         text('raKeyFobLockDetail', !supports('keyFob') || !supports('keyFobLock') ?
             tr('keyfob_lock_unsupported', 'Keyfob departure locking is unsupported on this car. A saved rule can be switched off.') :
             !fobDraft ? tr('keyfob_lock_requires_detection', 'Enable Keyfob detection above to use departure locking. Automatic lock must also be on.') :
             tr('keyfob_lock_absence_priority_desc', 'With Automatic lock on, a key search that finds no key inside confirms departure (by default the first one); confirmed absence takes priority over phone presence. Searches run every 5 seconds (every 10 seconds for a window that is a multiple of 10 seconds).') +
-                ' ' + (el('raAdvancedMode').checked ? el('raKeyFobLockSeconds').value || '5' : '5') +
-                tr('keyfob_lock_priority_window_suffix', 's locking window. Unknown keyfob results block locking.'));
+                ' ' + tr('keyfob_lock_priority_window', '{n}s locking window. Unknown keyfob results block locking.',
+                    { n: el('raAdvancedMode').checked ? el('raKeyFobLockSeconds').value || '5' : '5' }));
         var phones = hasActivePhones(state.phones, el('raKeepBluetoothOn').checked);
         var fobHint = fobNear ?
             tr('keyfob_near_hint', 'Keyfob: unlock on a fresh detection event; no prior Away event is required.') :
@@ -809,6 +854,25 @@ var RemoteAccess = (function () {
         text('raUnlockTriggerHint', fob && !phones ? fobHint :
             (fob ? tr('phone_trigger_prefix', 'Phones:') + ' ' : '') + hint + (fob ? ' ' + fobHint : ''));
         text('raLockRuleDetail', lockRuleDetail(phones, fobLock, fob));
+        applyActionsLock();
+    }
+    function actionsLocked() {
+        return !!(state.status && state.status.capabilities && state.status.capabilities.actionsLocked === true);
+    }
+    // BYD100F: detection only. The server holds the switches off too.
+    function applyActionsLock() {
+        var locked = actionsLocked();
+        el('raActionsLocked').hidden = !locked;
+        if (!locked) return;
+        ['raUnlockOnArrival', 'raLockOnDeparture', 'raCloudFallback', 'raKeyFobLockEnabled', 'raPhonePriority',
+            'raLockWithKeyInside', 'raRestrictUnlockSafeZones', 'raRestrictLockSafeZones',
+            'raParkedBluetoothSafeZones', 'raNotifyPush', 'raNotifyTelegram'].forEach(function (id) {
+            el(id).checked = false;
+            el(id).disabled = true;
+        });
+        ['raUnlockTrigger', 'raConfirmWithVehicle', 'raKeyFobUnlockNear', 'raLockWaitsForKeyAbsence',
+            'raKeyFobLockSeconds', 'raKeyFobLockSamples', 'raCooldownSeconds', 'raRelockGraceSeconds',
+            'raPostLockQuietSeconds', 'raFastUnlockDefaults'].forEach(function (id) { el(id).disabled = true; });
     }
     function lockRuleDetail(phones, fobLock, fob) {
         // 20 Oct: phone locking waits for confirmed keyfob absence only with the Advanced switch on.
@@ -821,6 +885,23 @@ var RemoteAccess = (function () {
             tr('lock_active_phone_disconnection_detail', 'Every active phone must be freshly Away. Confirmed disconnection counts as Away; Near or unconfirmed signals pause phone-only locking.') +
                 (fob ? ' ' + tr('lock_keyfob_near_veto_detail', 'A fresh nearby keyfob also blocks phone-only locking.') : '') :
             tr('lock_no_active_sources', 'Departure locking is inactive. Enable parked Bluetooth with an approved phone, or enable keyfob departure locking.');
+    }
+    function d50fExperimentOffered() {
+        return !!(state.status && state.status.capabilities && state.status.capabilities.keyFobD50fExperiment === true);
+    }
+    function keyFobOnlySetupAvailable() {
+        return state.ready && !state.saving && !!(state.status && state.status.capabilities &&
+            state.status.capabilities.keyFob === true);
+    }
+    function prepareKeyFobOnly() {
+        if (!keyFobOnlySetupAvailable()) return;
+        state.phones.forEach(function (profile) { profile.enabled = false; });
+        el('raKeyFobEnabled').checked = true;
+        el('raLearningMode').checked = true;
+        // Draft only: keep calibration, pairing and the shared Bluetooth preference.
+        renderDevices();
+        markDirty();
+        renderSignal();
     }
     function toggleKeyFob() {
         if (!el('raKeyFobEnabled').checked) {
@@ -902,6 +983,7 @@ var RemoteAccess = (function () {
             power_unknown: 'Waiting for confirmed vehicle power off',
             vehicle_on_only: 'Parked reconnect is unavailable in Vehicle on only mode',
             settings_changed: 'Phone settings changed · checking approved phones',
+            settings_unavailable: 'Reconnect settings could not be read · retrying',
             phone_not_trusted: 'Save and enable this approved phone to reconnect',
             phone_not_paired: 'Pair this phone in the car\'s Bluetooth settings',
             profile_loading: 'Preparing to reconnect your phone',
@@ -917,6 +999,8 @@ var RemoteAccess = (function () {
             retry_backoff: 'Waiting before retrying the phone connection',
             phone_turn: 'Waiting to reconnect this approved phone',
             attempt_accepted: 'Reconnect requested · waiting for your phone',
+            switch_requested: 'Reconnect requested · waiting for your phone',
+            radio_restored: 'Car Bluetooth is back · reconnecting your phone',
             attempt_rejected: 'Phone reconnect request was declined',
             connection_timeout: 'Phone did not reconnect · waiting before retrying',
             connection_failed: 'Phone did not connect · retrying shortly',
@@ -972,7 +1056,9 @@ var RemoteAccess = (function () {
         if (!el('raAdvancedMode').checked) return '';
         var seconds = finite(signal.disconnectedForMs) ? Math.floor(Math.max(0, signal.disconnectedForMs) / 1000) : 0;
         var count = finite(signal.disconnectionSampleCount) ? Math.max(0, signal.disconnectionSampleCount) : 0;
-        return ' · ' + seconds + 's · ' + count + ' ' + tr('phone_native_checks', 'native checks');
+        return ' · ' + (count === 1
+            ? tr('phone_disconnection_progress_one', '{s}s · 1 native check', { s: seconds })
+            : tr('phone_disconnection_progress', '{s}s · {n} native checks', { s: seconds, n: count }));
     }
     function keyFobAge(value) {
         return finite(value) && value >= 0 ? value + Math.max(0, Date.now() - state.receivedAt) : null;
@@ -1075,7 +1161,7 @@ var RemoteAccess = (function () {
             '0x' + view.fob.lastMask.toString(16).toUpperCase() : '—');
         text('raKeyFobAge', eventAgeText(view.age));
         text('raKeyFobSource', view.active ? tr('keyfob_source_can', 'Vehicle CAN · 0x180') : view.fob.sourceStatus ?
-            String(view.fob.sourceStatus).replace(/_/g, ' ') : '—');
+            view.label : '—');
         var lockDraft = el('raKeyFobEnabled').checked && el('raKeyFobLockEnabled').checked;
         el('raKeyFobDepartureRow').hidden = !lockDraft;
         var presence = view.fob.presence || {};
@@ -1445,8 +1531,10 @@ var RemoteAccess = (function () {
             if (finite(event.timestampMs) && Math.abs(event.timestampMs) <= 8640000000000000) {
                 var date = new Date(event.timestampMs);
                 time.dateTime = date.toISOString();
-                time.textContent = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-                time.title = date.toLocaleString();
+                var lang = window.BYD && BYD.i18n && BYD.i18n.getLang ? BYD.i18n.getLang() : undefined;
+                var clock = window.BYD && BYD.clock ? BYD.clock.options : function (o) { return o; };
+                time.textContent = date.toLocaleTimeString(lang, clock({ hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+                time.title = date.toLocaleString(lang, clock({}));
             } else time.textContent = '—';
             row.appendChild(mark); row.appendChild(content); row.appendChild(time); list.appendChild(row);
         });
@@ -1504,6 +1592,7 @@ var RemoteAccess = (function () {
         }
         if (forceConfig || !state.dirty) applyConfig(data.config);
         el('raMasterToggle').checked = state.enabled;
+        if (!bleProbeAllowed()) stopBleProbe();
         el('raMasterToggle').disabled = state.saving;
         el('raSaveBtn').disabled = state.saving;
         fields.forEach(function (id) { el(id).disabled = state.saving; });
@@ -1772,13 +1861,13 @@ var RemoteAccess = (function () {
         }).catch(function (err) {
             state.bluetoothSaving = false;
             el('raKeepBluetoothOn').checked = state.config ? state.config.keepBluetoothOn === true : !!previous;
-            error(tr('bluetooth_save_failed', 'Could not save the shared Bluetooth setting') + ': ' + err.message);
+            error(labelValue(tr('bluetooth_save_failed', 'Could not save the shared Bluetooth setting'), err.message));
         }).then(function () { setBusy(false); });
     }
     function toggleMaster() {
         if (state.saving) return;
         var requested = el('raMasterToggle').checked;
-        if (requested) syncSafeZoneSelection();
+        if (requested) { stopBleProbe(); syncSafeZoneSelection(); }
         var device = selectedDevice();
         if (requested && !el('raKeyFobEnabled').checked && !state.phones.some(function (profile) { return profile.enabled; })) {
             el('raMasterToggle').checked = state.enabled;
@@ -1807,6 +1896,7 @@ var RemoteAccess = (function () {
             changes.restrictLockToOutsideSafeZones = pending.restrictLockToOutsideSafeZones;
             changes.restrictUnlockToOutsideSafeZones = pending.restrictUnlockToOutsideSafeZones;
             changes.parkedBluetoothSafeZoneEnabled = pending.parkedBluetoothSafeZoneEnabled;
+            changes.parkedPhoneAudioOff = pending.parkedPhoneAudioOff;
             changes.proximitySafeZoneIds = pending.proximitySafeZoneIds;
             changes.phones = pending.phones;
             changes.nearThreshold = pending.nearThreshold; changes.awayThreshold = pending.awayThreshold;
@@ -1867,13 +1957,14 @@ var RemoteAccess = (function () {
     }
     function pause() {
         if (!state.enabled && !state.modelPosterValid) { state.offRenderTried = false; state.cachePreviewTried = false; }
-        state.paused = true; stopLive();
+        state.paused = true; stopBleProbe(); stopLive();
     }
     function resume() {
         state.paused = false;
         if (visible()) { refresh(); if (state.enabled) refreshSafeZones(); }
     }
     function relocalize() {
+        updateBleProbeControls();
         renderBluetoothStatus();
         if (state.streamLabel) setStreamLabel(state.streamLabel[0], state.streamLabel[1], state.streamLabel[2]);
         if (!state.ready || !state.status) { drawChart(); return; }
@@ -1884,6 +1975,82 @@ var RemoteAccess = (function () {
         renderSignal(); drawChart(); renderEvents(data.events); renderLock(data.lastAction);
         renderSafeZoneStatus(); renderSafeZoneChoices();
     }
+    function updateBleProbeControls() {
+        var repeat = el('raBleProbeRepeat'), button = el('raBleProbeBtn');
+        repeat.disabled = el('raBleProbeUuid').disabled = !!bleProbeSession || bleProbePending;
+        button.disabled = !bleProbeSession && bleProbePending;
+        text('raBleProbeBtn', bleProbeSession ? tr('ble_probe_stop', 'Stop') : repeat.checked ?
+            tr('ble_probe_monitor', 'Start monitoring') : tr('ble_probe_start', 'Scan for 5 s'));
+    }
+    function stopBleProbe() {
+        if (!bleProbeSession) return;
+        clearTimeout(bleProbeSession.timer);
+        bleProbeSession = null;
+        text('raBleProbeResult', tr('ble_probe_stopped', 'Monitoring stopped. Phone presence is unknown.'));
+        updateBleProbeControls();
+    }
+    function bleProbeAllowed() {
+        if (!visible() || state.saving || !el('raAdvancedMode').checked) return false;
+        if (!state.enabled) return !el('raMasterToggle').checked;
+        var config = state.config;
+        return el('raMasterToggle').checked && config && config.keyFobEnabled === true &&
+            Array.isArray(config.phones) && config.phones.every(function (phone) {
+                return phone && phone.enabled === false;
+            });
+    }
+    function completeBleProbe(session, message, repeatable) {
+        bleProbePending = false;
+        if (bleProbeSession !== session) { updateBleProbeControls(); return; }
+        if (!bleProbeAllowed()) { stopBleProbe(); return; }
+        text('raBleProbeResult', message);
+        if (session.repeat && repeatable) {
+            // The app enforces a ten-second cooldown after each bounded scan.
+            session.timer = setTimeout(function () { scanBleProbe(session); }, 11000);
+        } else {
+            bleProbeSession = null;
+            updateBleProbeControls();
+        }
+    }
+    function scanBleProbe(session) {
+        if (bleProbeSession !== session) return;
+        if (!bleProbeAllowed()) { stopBleProbe(); return; }
+        bleProbePending = true;
+        text('raBleProbeResult', tr('ble_probe_running', 'Scanning for advertisements…'));
+        api('/ble-probe', { serviceUuid: session.uuid }).then(function (data) {
+            var messages = {
+                invalid_uuid: tr('ble_probe_invalid_uuid', 'Enter a full 128-bit service UUID.'),
+                monitoring_on: tr('ble_probe_phone_collector_blocked', 'Disable proximity monitoring or save key-fob-only rules with every phone disabled. Wait for the phone collector to stop. Service Mode must allow proximity.'),
+                busy: tr('ble_probe_busy', 'A scan is running or cooling down. Retry in 10 seconds.'),
+                unavailable: tr('ble_probe_unavailable', 'BLE scanner unavailable. Check Bluetooth and permissions.'),
+                no_signal: tr('ble_probe_no_signal', 'No matching advertisements received. Phone presence is unknown.'),
+                failed: tr('ble_probe_failed', 'Scan unavailable or failed. No conclusion about phone presence.')
+            };
+            completeBleProbe(session, data.status === 'observed' ?
+                tr('ble_probe_observed', 'Last scan: {rssi} dBm · {count} matching readings (identity unverified).', { rssi: data.rssi, count: data.sampleCount }) :
+                (messages[data.status] || messages.failed), data.status === 'observed' || data.status === 'no_signal');
+        }).catch(function (err) {
+            completeBleProbe(session, err && err.status === 403 ?
+                tr('ble_probe_local_only', 'This scan only runs from the browser on the car\'s screen.') :
+                tr('ble_probe_failed', 'Scan unavailable or failed. No conclusion about phone presence.'), false);
+        });
+    }
+    function runBleProbe() {
+        if (bleProbeSession) { stopBleProbe(); return; }
+        if (bleProbePending) return;
+        var uuid = el('raBleProbeUuid').value.trim();
+        if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(uuid)) {
+            text('raBleProbeResult', tr('ble_probe_invalid_uuid', 'Enter a full 128-bit service UUID.'));
+            return;
+        }
+        if (!bleProbeAllowed()) {
+            text('raBleProbeResult', tr('ble_probe_phone_collector_blocked', 'Disable proximity monitoring or save key-fob-only rules with every phone disabled. Wait for the phone collector to stop. Service Mode must allow proximity.'));
+            return;
+        }
+        bleProbeSession = { uuid: uuid, repeat: el('raBleProbeRepeat').checked, timer: null };
+        updateBleProbeControls();
+        scanBleProbe(bleProbeSession);
+    }
+
     function init() {
         state.paused = !!window.OverdriveNativePaused;
         fields.forEach(function (id) {
@@ -1894,6 +2061,7 @@ var RemoteAccess = (function () {
         el('raDeviceSelect').addEventListener('change', function () { selectPhone(el('raDeviceSelect').value); });
         el('raAdvancedMode').addEventListener('change', toggleAdvanced);
         el('raKeyFobEnabled').addEventListener('change', toggleKeyFob);
+        el('raKeyFobOnlySetup').addEventListener('click', prepareKeyFobOnly);
         el('raFastUnlockDefaults').addEventListener('click', useFastUnlockDefaults);
         el('raKeepBluetoothOn').addEventListener('change', toggleBluetoothKeepAlive);
         el('raAddPhoneSelect').addEventListener('change', function () { el('raAddPhoneBtn').disabled = state.saving || state.phones.length >= 8 || !el('raAddPhoneSelect').value; });
@@ -1901,10 +2069,12 @@ var RemoteAccess = (function () {
         el('raSettingsForm').addEventListener('submit', function (event) { event.preventDefault(); save(); });
         el('raMasterToggle').addEventListener('change', toggleMaster);
         el('raRefreshBtn').addEventListener('click', refreshAll);
+        el('raBleProbeBtn').addEventListener('click', runBleProbe);
+        el('raBleProbeRepeat').addEventListener('change', updateBleProbeControls);
         el('raCaptureNear').addEventListener('click', function () { calibrate('near'); });
         el('raCaptureAway').addEventListener('click', function () { calibrate('away'); });
         document.addEventListener('visibilitychange', function () {
-            if (document.hidden) stopLive(); else if (!state.paused) {
+            if (document.hidden) { stopBleProbe(); stopLive(); } else if (!state.paused) {
                 refresh(); if (state.enabled) refreshSafeZones();
             }
         });

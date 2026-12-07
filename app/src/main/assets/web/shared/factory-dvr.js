@@ -3,16 +3,24 @@
     'use strict';
     var list, status, player, panel, playing, refresh;
     var busy = false;
+    var playbackGeneration = 0;
     function t(key, fallback, vars) {
         var value = BYD.i18n.t('factory_dvr.' + key, vars);
         return value === 'factory_dvr.' + key ? fallback : value;
     }
     function setStatus(message) { status.textContent = message; }
-    function bytes(n) { return (n / (1024 * 1024)).toFixed(1) + ' MB'; }
+    function videoCount(n) {
+        var key = 'factory_dvr.videos_count';
+        var value = BYD.i18n.plural(key, n);
+        return value === key ? n + ' ' + t('videos', 'factory videos') : value;
+    }
+    function bytes(n) { return BYD.units.size(n / (1024 * 1024), 'MB', 1); }
     function url(id, download) {
         return '/api/factory-dvr/file?id=' + encodeURIComponent(id) + (download ? '&download=1' : '');
     }
     function stopPlayer() {
+        // Stopping or replacing a clip invalidates any pending play promise.
+        playbackGeneration++;
         player.pause();
         player.removeAttribute('src');
         player.load();
@@ -20,11 +28,13 @@
     }
     function play(clip) {
         stopPlayer();
+        var generation = playbackGeneration;
         playing.textContent = clip.relativePath;
         panel.style.display = 'block';
         player.src = url(clip.id, false);
         var started = player.play();
         if (started && typeof started.catch === 'function') started.catch(function () {
+            if (generation !== playbackGeneration) return;
             setStatus(t('play_failed', 'Playback failed or the format is unsupported.'));
         });
         panel.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -38,7 +48,7 @@
         row.appendChild(path);
         var meta = document.createElement('p');
         meta.className = 'factory-meta';
-        meta.textContent = new Date(clip.modified).toLocaleString() + ' · ' + bytes(clip.bytes);
+        meta.textContent = new Date(clip.modified).toLocaleString(BYD.i18n.getLang()) + ' · ' + bytes(clip.bytes);
         row.appendChild(meta);
         var actions = document.createElement('div');
         actions.className = 'factory-clip-actions';
@@ -74,7 +84,7 @@
                 } else if (!data.videos || !data.videos.length) {
                     setStatus(t('empty', 'No readable factory videos were found.'));
                 } else {
-                    setStatus(data.videos.length + ' ' + t('videos', 'factory videos') +
+                    setStatus(videoCount(data.videos.length) +
                         (data.limited ? ' · ' + t('limited', 'List limited to the newest recordings') : ''));
                     data.videos.forEach(addClip);
                 }

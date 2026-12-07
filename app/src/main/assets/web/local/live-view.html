@@ -10,9 +10,9 @@
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="theme-color" content="#00876C">
-    <script src="../shared/theme.js?v=12"></script>
+    <script src="../shared/theme.js?v=14"></script>
     <script src="../shared/skeleton.js?v=4"></script>
-    <script src="../shared/app-shell.js?v=26"></script>
+    <script src="../shared/app-shell.js?v=28"></script>
     <script>
         if (typeof window.AndroidBridge !== 'undefined') {
             document.documentElement.classList.add('is-app-webview');
@@ -28,15 +28,15 @@
     <style>
         html.is-app-webview .cabin-listen-btn { display: none !important; }
     </style>
-    <link rel="stylesheet" href="../shared/styles.css?v=38">
-    <link rel="stylesheet" href="../shared/revamp.css?v=2">
+    <link rel="stylesheet" href="../shared/styles.css?v=39">
+    <link rel="stylesheet" href="../shared/revamp.css?v=3">
     <link rel="stylesheet" href="../shared/leaflet.css" />
     <script src="../shared/leaflet.js"></script>
     <script src="https://cdn.jsdelivr.net/npm/jmuxer@2.0.4/dist/jmuxer.min.js"></script>
-    <script src="../shared/SotaPlayer.js?v=14"></script>
-    <script src="../shared/Decoder.js"></script>
-    <script src="../shared/YUVCanvas.js?v=2"></script>
-    <script src="../shared/Player.js?v=2"></script>
+    <script src="../shared/SotaPlayer.js?v=17"></script>
+    <script src="../shared/Decoder.js?v=pool1"></script>
+    <script src="../shared/YUVCanvas.js?v=3"></script>
+    <script src="../shared/Player.js?v=4"></script>
 </head>
 <body class="live-view-page">
     <!-- Styles before the markup so a slow load never paints it unstyled; in <body> so they stay after styles injected into <head>. -->
@@ -789,6 +789,14 @@
             color: var(--lv-hotspot-active-text);
         }
         [dir="rtl"] .cam-view-chip svg { margin-right: 0; margin-left: 6px; }
+        /* When unavailable the chip is an explanation action, not a stream route. */
+        .cam-view-chip.is-unavailable svg { color: inherit; }
+        .cam-view-chip.is-unavailable::after {
+            content: "ⓘ";
+            margin: 0 0 0 5px;
+            font-size: 12px;
+        }
+        [dir="rtl"] .cam-view-chip.is-unavailable::after { margin: 0 5px 0 0; }
         .cam-view-chip.active {
             color: var(--lv-hotspot-active-text);
             background: rgba(0,35,31,0.96);
@@ -1796,14 +1804,14 @@
                             </div>
 
                             <aside class="live-utility-rail" id="liveUtilityRail">
-                            <section class="camera-selector-card" aria-label="Camera selector">
+                            <section class="camera-selector-card" aria-label="Camera selector" data-i18n-attr="aria-label:events.quadrant_group">
                             <!-- Camera selector — first card in the landscape utility rail. -->
                             <div class="selector-card-header">
                                 <h2 data-i18n="liveview.cameras">Cameras</h2>
                                 <!-- Combined view 9 is a layout, not a camera position, so it sits in
-                                     the card header instead of on the car. Shown only where the car
-                                     can stream the 360 cameras and the DVR together. -->
-                                <button type="button" class="cam-view-chip" data-cam="9" style="display:none;" onclick="BYD.stream.selectCamera(9)">
+                                     the card header instead of on the car. With a configured DVR,
+                                     it either selects the combined view or explains its unavailability. -->
+                                <button type="button" class="cam-view-chip" data-cam="9" style="display:none;">
                                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="6" rx="1.5"/><rect x="3" y="11.5" width="8" height="4" rx="1"/><rect x="13" y="11.5" width="8" height="4" rx="1"/><rect x="3" y="17.5" width="8" height="3.5" rx="1"/><rect x="13" y="17.5" width="8" height="3.5" rx="1"/></svg>
                                     <span data-i18n="stream.combined_view_label">All + DVR</span>
                                 </button>
@@ -1931,14 +1939,15 @@
     <div class="sidebar-overlay" id="sidebarOverlay" onclick="toggleSidebar()"></div>
     <div id="toastContainer" class="toast-container"></div>
 
-    <script src="../shared/auth.js"></script>
+    <script src="../shared/auth.js?v=18"></script>
     <script src="../shared/pwa-init.js?v=index1"></script>
-    <script src="../shared/core.js?v=27"></script>
-    <script src="../shared/update-flow.js?v=6"></script>
-    <script src="../shared/cabin-audio.js?v=2"></script>
-    <script src="../shared/stream.js?v=index9"></script>
-    <script src="../shared/map.js?v=9"></script>
-    <script src="../shared/surveillance.js?v=survtoggle20"></script>
+    <script src="../shared/core.js?v=33"></script>
+    <script src="../shared/update-flow.js?v=8"></script>
+    <script src="../shared/cabin-audio.js?v=4"></script>
+    <script src="../shared/stream.js?v=index12"></script>
+    <script src="../shared/map.js?v=13"></script>
+    <script src="../shared/oem-dashcam-settings.js?v=3"></script>
+    <script src="../shared/surveillance.js?v=impactdeterrent1-cdrstorage1-typeonly1-oemshared1-bydcloudi18n1-survi18n1-slw1-fpsunit1-cloudlock1"></script>
     <script>
         // Diagnostic only (sessionStorage od.broadwayAbDiagnostic='1'). Modes live in
         // sessionStorage and reload in place: the app's /live-view route 404s on a query.
@@ -2627,7 +2636,7 @@
                 console.log("[Stream] WebCodecs not supported, using fallback decoder...");
                 const decoderReady = await this.initDecoder();
                 if (!decoderReady) {
-                    if (BYD.utils && BYD.utils.toast) BYD.utils.toast('Decoder init failed', 'error');
+                    if (BYD.utils && BYD.utils.toast) BYD.utils.toast(BYD.i18n.t('stream.decoder_failed'), 'error');
                     this.streamStarted = false;
                     return false;
                 }
@@ -3021,7 +3030,8 @@
         // i18n must load before first paint. Once the shared modules and the
         // saved quality are ready, start the useful view immediately instead
         // of presenting an empty "select camera" state.
-        BYD.i18n.init().then(async function () {
+        const liveViewI18nReady = BYD.i18n.init();
+        liveViewI18nReady.then(async function () {
             BYD.stream.updateBroadwayAbButton();
             BYD.core.init();
             BYD.cabinListener.init();
@@ -3048,6 +3058,7 @@
         (async function () {
             try {
                 const res = await fetch('/api/settings/quality');
+                if (!res.ok) throw new Error('quality settings request failed: ' + res.status);
                 const data = await res.json();
                 const oem = data && data.oemDashcam;
                 const camId = oem && typeof oem.oemDashcamCameraId === 'number'
@@ -3057,18 +3068,41 @@
                 if (hotspot) {
                     hotspot.style.display = camId >= 0 ? '' : 'none';
                 }
-                // All + DVR follows capability; selecting it starts the DVR when needed.
+                // Show the layout wherever DVR is configured, but only route view 9
+                // after the backend has confirmed simultaneous capture support.
                 const combined = document.querySelector('.cam-view-chip[data-cam="9"]');
-                if (combined) {
-                    const combinedSupported = camId >= 0 && oem.concurrentAvmSupported === 1;
-                    combined.style.display = combinedSupported ? '' : 'none';
+                // An unverified result the check can never update (Camera2 mode) stays hidden.
+                const canVerify = oem.concurrentAvmSupported !== -1
+                    || oem.concurrentAvmProbeAvailable !== false;
+                if (combined && camId >= 0 && canVerify) {
+                    await liveViewI18nReady;
+                    const combinedSupported = oem.concurrentAvmSupported === 1;
+                    const reason = oem.concurrentAvmSupported === -1
+                        ? 'stream.combined_view_unverified'
+                        : oem.concurrentAvmSupported === 0
+                            ? 'stream.combined_view_single_client'
+                            : 'stream.combined_view_unsupported';
+                    combined.classList.toggle('is-unavailable', !combinedSupported);
+                    if (!combinedSupported) {
+                        combined.setAttribute('data-i18n-attr', 'title:' + reason + ';aria-label:' + reason);
+                    }
+                    combined.addEventListener('click', function () {
+                        if (combinedSupported) {
+                            BYD.stream.selectCamera(9);
+                        } else {
+                            BYD.core.toast(BYD.i18n.t(reason), 'info', 7000);
+                        }
+                    });
+                    combined.style.display = '';
                     const selectorCard = combined.closest('.camera-selector-card');
-                    if (selectorCard) selectorCard.classList.toggle('has-view-chip', combinedSupported);
+                    if (selectorCard) {
+                        selectorCard.classList.add('has-view-chip');
+                        BYD.i18n.hydrate(selectorCard);
+                    }
                 }
             } catch (e) {
-                // Backend unreachable or response shape changed — leave
-                // the hotspot hidden (its inline default). The feature
-                // is opt-in; silent suppression is the safe fallback.
+                // Without a valid settings response, leave both controls
+                // hidden rather than infer camera capability.
                 console.log('[Init] OEM dashcam gating skipped:', e && e.message);
             }
         })();
@@ -3093,7 +3127,7 @@
         // user re-enters the live view after configuring cloud, so a
         // perpetual poll would just burn cycles). Cluster defaults to
         // display:none inline, so any failure path leaves it safely hidden.
-        (async function () {
+        async function loadCarControlRows() {
             try {
                 const res = await fetch('/api/vehicle/cloud-status');
                 const data = await res.json();
@@ -3118,7 +3152,14 @@
                 // availability; silent suppression is the safe fallback.
                 console.log('[Init] Deterrent controls gating skipped:', e && e.message);
             }
-        })();
+        }
+        loadCarControlRows();
+        // Rows only ever appear, so a second run is safe. A saved-copy page registers nothing, so it
+        // reloads once that's safe: the camera it tried to start offline starts only on that reload.
+        if (!document.querySelector('meta[name="od-offline-shell"]')
+                && window.BYD && BYD.offline && typeof BYD.offline.onReconnect === 'function') {
+            BYD.offline.onReconnect(loadCarControlRows);
+        }
 
         // Draggable mini-preview chip with snap-to-corner.
         //

@@ -604,6 +604,7 @@
     "save_failed": "Čuvanje nije uspelo"
   },
   "road_sense": {
+    "cluster_size_not_loaded": "Nije moguće pročitati sačuvanu veličinu instrument table — ponovo učitajte stranicu pre promene.",
     "page_title": "Podešavanja za RoadSense",
     "tab_general": "Opšte",
     "tab_map": "Mapa",
@@ -1605,7 +1606,8 @@
       "storage_limit_desc": "Automatski brišite najstarije kada se dostigne ograničenje",
       "rate_source_note": "Vožnje se obračunavaju po tarifi vašeg poslednjeg punjenja na lokaciji sa sačuvanom tarifom. Do tada važi ova tarifa.",
       "rate_from_charge": "Vožnje se obračunavaju po poslednjem punjenju: {rate}/kWh.",
-      "rate_from_charge_named": "Vožnje se obračunavaju po poslednjem punjenju: {rate}/kWh ({label})."
+      "rate_from_charge_named": "Vožnje se obračunavaju po poslednjem punjenju: {rate}/kWh ({label}).",
+      "not_loaded": "Nije moguće pročitati sačuvana podešavanja vožnji — ponovo učitajte stranicu pre promene."
     },
     "recover": {
       "title": "Oporavite nedostajuće vožnje",
@@ -2372,7 +2374,8 @@
     "telemetry_field_location": "GPS lokacija",
     "telemetry_field_vin": "VIN",
     "values_rejected_all": "Nijedna promena nije primenjena — odbijene vrednosti: {fields}",
-    "kept_old_values": "{applied} — ali stare vrednosti su zadržane za: {fields}"
+    "kept_old_values": "{applied} — ali stare vrednosti su zadržane za: {fields}",
+    "settings_not_loaded": "Nije moguće pročitati sačuvana podešavanja snimanja — ponovo učitajte stranicu pre promene."
   },
   "events": {
     "player_volume": "Jačina zvuka",
@@ -3727,6 +3730,8 @@
     "paint_storm_grey": "Olujna siva"
   },
   "roi": {
+    "zones_not_loaded": "Nije moguće pročitati sačuvane zone — ponovo učitajte stranicu pre promene.",
+    "schedule_not_loaded": "Nije moguće pročitati sačuvani raspored — ponovo učitajte stranicu pre promene.",
     "editing": "UREĐIVANJE",
     "window_n": "Vremenski period {n}",
     "remove": "Uklonite",
@@ -4903,7 +4908,9 @@
     "qc_need_label": "Dajte dugmetu natpis.",
     "qc_save_failed": "Nije moguće sačuvati dugmad kontrolne table",
     "qc_saved": "Dugmad kontrolne table su sačuvana",
-    "act_ivi_reboot": "Ponovo pokrenite IVI"
+    "act_ivi_reboot": "Ponovo pokrenite IVI",
+    "not_loaded": "Nije moguće pročitati sačuvana mapiranja tastera — ponovo učitajte stranicu pre promene.",
+    "qc_not_loaded": "Nije moguće pročitati sačuvane brze kontrole — ponovo učitajte stranicu pre promene."
   },
   "network": {
     "nav": "Mreža",
@@ -7367,5 +7374,78 @@
       "few": "{count} upozorenja modula",
       "other": "{count} upozorenja modula"
     }
+  },
+  "offline": {
+    "banner": "Vozilo nije dostupno preko ovog linka · podaci od {time}",
+    "banner_old": "Vozilo nije dostupno preko ovog linka · podaci od pre {days} dana. Ako ste promenili ili resetovali tunel, ovaj link možda više ne radi.",
+    "car_unreachable": "Vozilo nije dostupno. Komanda možda nije isporučena.",
+    "back_online": "Veza je ponovo uspostavljena. Dodirnite da osvežite.",
+    "connecting": "Povezivanje sa vozilom · podaci od {time}",
+    "not_sent": "Vozilo je van mreže, pa ovo nije poslato. Pokušajte ponovo kada veza bude ponovo uspostavljena."
+  },
+  "stepup": {
+    "title": "Zaštita pomoću Face ID-a ili otiska prsta",
+    "desc": "Traži Face ID ili otisak prsta pre nego što neko van vozila otključa vozilo, otvori prtljažnik ili ga uključi ili isključi. Ekran vozila, automatizacije i otključavanje na osnovu blizine nikada ne traže potvrdu. Dok je zaštita uključena, glasovne komande ne mogu da izvrše ove radnje.",
+    "enable": "Zahtevaj Face ID ili otisak prsta",
+    "enable_needs_phone": "Prvo dodajte telefon.",
+    "actions_title": "Traži potvrdu za",
+    "action_unlock": "Otključavanje vrata",
+    "action_trunk_open": "Otvaranje prtljažnika",
+    "action_power_off": "Isključivanje vozila",
+    "action_power_on": "Uključivanje vozila",
+    "action_power_on_desc": "Traži potvrdu i pre daljinskog pokretanja klimatizacije, koja može da uključi vozilo.",
+    "phones_title": "Telefoni",
+    "phones_empty": "Još nema dodatih telefona.",
+    "phone_added": "Dodat {date}",
+    "phone_last_used": "Poslednja upotreba: {date}",
+    "phone_remove": "Uklonite",
+    "phone_remove_confirm": "Ukloniti ovaj telefon? Više neće moći da odobrava daljinske radnje.",
+    "remove_last_confirm": "Ovo je poslednji telefon. Ako ga uklonite, zaštita će se isključiti. Nastaviti?",
+    "add_phone_car": "Dodajte telefon",
+    "pair_presence": "Pritisnite papučicu kočnice ili otvorite i zatvorite prednja vrata.",
+    "pair_code": "Na telefonu otvorite Upravljanje vozilom → Bezbednost i unesite ovaj kod:",
+    "pair_expires": "Kod ističe za {seconds} s",
+    "pair_expired": "Kod je istekao. Počnite ponovo.",
+    "pair_blocked_remote_view": "Prvo zaustavite daljinsko upravljanje ekranom.",
+    "add_this_phone": "Dodajte ovaj telefon",
+    "start_on_car": "Počnite na ekranu vozila: Upravljanje vozilom → Bezbednost → Dodajte telefon. Zatim ovde unesite kod.",
+    "code_label": "Kod sa ekrana vozila",
+    "phone_name_label": "Naziv telefona",
+    "added_ok": "Ovaj telefon sada može da odobrava daljinske radnje.",
+    "need_secure_link": "Da biste dodali ovaj telefon, otvorite OverDrive preko svog bezbednog linka: zrok, vaš Cloudflare domen ili Tailscale HTTPS.",
+    "not_supported": "Ovaj pregledač ovde ne može da koristi Face ID ili otisak prsta.",
+    "prompt_failed": "Nije moguće potvrditi da ste to vi. Radnja nije poslata.",
+    "cancelled": "Otkazano. Radnja nije poslata.",
+    "needs_secure_link_action": "Za ovu radnju je potreban Face ID ili otisak prsta. Koristite svoj bezbedni link ili ekran vozila.",
+    "car_only": "Dok je zaštita pomoću Face ID-a ili otiska prsta uključena, ovo radi samo sa ekrana vozila.",
+    "remote_adb_warning": "Daljinski ADB preko Tailscale mreže je uključen. Svako ko ima ADB pristup može da zaobiđe ovu zaštitu.",
+    "remote_view_warning": "Daljinsko upravljanje ekranom je aktivno. Dok se ne završi, i ekran vozila traži potvrdu.",
+    "wrong_code": "Kod nije prihvaćen. Proverite ga i pokušajte ponovo.",
+    "error_generic": "Čuvanje nije uspelo. Pokušajte ponovo.",
+    "add": "Dodajte",
+    "cancel": "Otkažite",
+    "confirm_unlock": "Otključati vozilo?",
+    "confirm_trunkOpen": "Otvoriti prtljažnik?",
+    "confirm_powerOff": "Isključiti vozilo?",
+    "confirm_powerOn": "Uključiti vozilo?",
+    "confirm_run": "Pokrenuti ovu radnju?",
+    "confirm_config": "Sačuvati ovu promenu?",
+    "confirm_settings": "Promeniti podešavanja zaštite?",
+    "confirm_screenControl": "Upravljati ekranom vozila?",
+    "confirm_keyInject": "Poslati taster na ekran vozila?",
+    "confirm_generic": "Potvrditi ovu radnju?",
+    "confirm_button": "Potvrdite pomoću Face ID-a ili otiska prsta",
+    "waiting": "Čeka se Face ID ili otisak prsta…",
+    "too_many_codes": "Previše pogrešnih kodova. Počnite ponovo na ekranu vozila.",
+    "already_added": "Ovaj telefon je već dodat.",
+    "setup_cancelled": "Otkazano. Ništa nije dodato.",
+    "create_passkey": "Napravite pristupni ključ",
+    "try_again": "Pokušajte ponovo",
+    "phone_added_car": "Telefon je dodat.",
+    "remote_view_action": "Prvo zaustavite daljinsko upravljanje ekranom.",
+    "store_unreadable": "Podešavanja zaštite nije moguće pročitati. Isključite zaštitu ovde da biste ih resetovali.",
+    "too_many_phones": "Dodali ste najveći dozvoljeni broj telefona. Prvo uklonite jedan.",
+    "unknown_phone": "Taj telefon više nije dodat.",
+    "link_checking": "Proverava se bezbedni link. Pokušajte ponovo za nekoliko sekundi."
   }
 }

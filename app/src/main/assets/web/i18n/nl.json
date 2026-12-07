@@ -78,6 +78,7 @@
     "remote_dev_view": "Ontwikkelaarsweergave op afstand"
   },
   "road_sense": {
+    "cluster_size_not_loaded": "De opgeslagen grootte van het instrumentenpaneel kon niet worden gelezen. Laad de pagina opnieuw voordat je deze wijzigt.",
     "page_title": "RoadSense-instellingen",
     "tab_general": "Algemeen",
     "tab_map": "Kaart",
@@ -947,7 +948,8 @@
     "copy_summary": "Samenvatting kopiëren",
     "summary_copied": "Samenvatting gekopieerd",
     "summary_copy_failed": "Kopiëren mislukt",
-    "no_sessions_location": "Geen sessies op deze locatie in de geselecteerde periode"
+    "no_sessions_location": "Geen sessies op deze locatie in de geselecteerde periode",
+    "filter_location_hint": "Add location tariffs in Settings to filter by place."
   },
   "trip": {
     "tab_trips": "Ritten",
@@ -1074,7 +1076,8 @@
       "storage_limit_desc": "Verwijder automatisch de oudste gegevens zodra de limiet is bereikt",
       "rate_source_note": "Ritkosten worden berekend met het tarief van je laatste laadsessie op een opgeslagen tarieflocatie. Tot die tijd geldt dit tarief.",
       "rate_from_charge": "Ritkosten op basis van je laatste laadsessie: {rate}/kWh.",
-      "rate_from_charge_named": "Ritkosten op basis van je laatste laadsessie: {rate}/kWh ({label})."
+      "rate_from_charge_named": "Ritkosten op basis van je laatste laadsessie: {rate}/kWh ({label}).",
+      "not_loaded": "De opgeslagen ritinstellingen konden niet worden gelezen. Laad de pagina opnieuw voordat je ze wijzigt."
     },
     "recover": {
       "title": "Ontbrekende ritten herstellen",
@@ -1841,7 +1844,8 @@
     "trigger_blind_spot": "Dodehoekmeldingen",
     "trigger_blind_spot_desc": "Neem ook op wanneer de dodehoekradar van de auto een voertuig naast je detecteert. De opname gaat door totdat zowel de radar als de dodehoekdetectie geen voertuig meer meldt. Hiervoor moet de dodehoekdetectie van de auto zijn ingeschakeld.",
     "values_rejected_all": "Geen wijzigingen toegepast — waarden geweigerd: {fields}",
-    "kept_old_values": "{applied} — maar de oude waarden zijn behouden voor: {fields}"
+    "kept_old_values": "{applied} — maar de oude waarden zijn behouden voor: {fields}",
+    "settings_not_loaded": "De opgeslagen opname-instellingen konden niet worden gelezen. Laad de pagina opnieuw voordat je ze wijzigt."
   },
   "events": {
     "select_date": "Datum selecteren",
@@ -3193,6 +3197,8 @@
     "paint_storm_grey": "Storm Grey"
   },
   "roi": {
+    "zones_not_loaded": "De opgeslagen zones konden niet worden gelezen. Laad de pagina opnieuw voordat je ze wijzigt.",
+    "schedule_not_loaded": "Het opgeslagen schema kon niet worden gelezen. Laad de pagina opnieuw voordat je het wijzigt.",
     "editing": "BEWERKEN",
     "window_n": "Tijdvenster {n}",
     "remove": "Verwijderen",
@@ -4283,7 +4289,9 @@
     "qc_need_label": "Geef de knop een label.",
     "qc_save_failed": "Dashboardknoppen konden niet worden opgeslagen",
     "qc_saved": "Dashboardknoppen opgeslagen",
-    "act_ivi_reboot": "IVI opnieuw starten"
+    "act_ivi_reboot": "IVI opnieuw starten",
+    "not_loaded": "De opgeslagen toetstoewijzingen konden niet worden gelezen. Laad de pagina opnieuw voordat je ze wijzigt.",
+    "qc_not_loaded": "De opgeslagen snelbedieningen konden niet worden gelezen. Laad de pagina opnieuw voordat je ze wijzigt."
   },
   "voice_assistant": {
     "command_language": "Opdrachttaal",
@@ -7355,5 +7363,78 @@
       "one": "{count} modulewaarschuwing",
       "other": "{count} modulewaarschuwingen"
     }
+  },
+  "offline": {
+    "banner": "De auto is niet bereikbaar via deze link · gegevens van {time}",
+    "banner_old": "De auto is niet bereikbaar via deze link · gegevens van {days} dagen geleden. Als je de tunnel hebt gewijzigd of gereset, werkt deze link mogelijk niet meer.",
+    "car_unreachable": "De auto is niet bereikbaar. De opdracht is mogelijk niet aangekomen.",
+    "back_online": "Weer verbonden. Tik om te vernieuwen.",
+    "connecting": "Verbinding maken met de auto · gegevens van {time}",
+    "not_sent": "De auto is offline, dus dit is niet verzonden. Probeer het opnieuw zodra hij weer bereikbaar is."
+  },
+  "stepup": {
+    "title": "Beveiliging met Face ID of vingerafdruk",
+    "desc": "Vraagt om Face ID of vingerafdruk voordat iemand buiten de auto hem ontgrendelt, de kofferbak opent of de auto in- of uitschakelt. Op het autoscherm, bij automatiseringen en bij ontgrendelen via Nabijheid wordt het nooit gevraagd. Zolang de beveiliging aan staat, kunnen spraakopdrachten deze acties niet uitvoeren.",
+    "enable": "Face ID of vingerafdruk vereisen",
+    "enable_needs_phone": "Voeg eerst een telefoon toe.",
+    "actions_title": "Vragen bij",
+    "action_unlock": "Ontgrendelen van de deuren",
+    "action_trunk_open": "Openen van de kofferbak",
+    "action_power_off": "Uitschakelen van de auto",
+    "action_power_on": "Inschakelen van de auto",
+    "action_power_on_desc": "Vraagt ook voordat de klimaatregeling op afstand start, want dat kan de auto inschakelen.",
+    "phones_title": "Telefoons",
+    "phones_empty": "Nog geen telefoons toegevoegd.",
+    "phone_added": "Toegevoegd op {date}",
+    "phone_last_used": "Laatst gebruikt op {date}",
+    "phone_remove": "Verwijderen",
+    "phone_remove_confirm": "Deze telefoon verwijderen? Hij kan dan geen acties op afstand meer goedkeuren.",
+    "remove_last_confirm": "Dit is de laatste telefoon. Als je hem verwijdert, gaat de beveiliging uit. Doorgaan?",
+    "add_phone_car": "Telefoon toevoegen",
+    "pair_presence": "Trap het rempedaal in, of open en sluit een voordeur.",
+    "pair_code": "Open op je telefoon Voertuigbediening → Veiligheid en voer deze code in:",
+    "pair_expires": "Code verloopt over {seconds} s",
+    "pair_expired": "De code is verlopen. Begin opnieuw.",
+    "pair_blocked_remote_view": "Stop eerst de schermbediening op afstand.",
+    "add_this_phone": "Deze telefoon toevoegen",
+    "start_on_car": "Begin op het autoscherm: Voertuigbediening → Veiligheid → Telefoon toevoegen. Voer daarna hier de code in.",
+    "code_label": "Code van het autoscherm",
+    "phone_name_label": "Naam van de telefoon",
+    "added_ok": "Deze telefoon kan nu acties op afstand goedkeuren.",
+    "need_secure_link": "Open OverDrive via je beveiligde link om deze telefoon toe te voegen: zrok, je Cloudflare-domein of Tailscale HTTPS.",
+    "not_supported": "Deze browser kan Face ID of vingerafdruk hier niet gebruiken.",
+    "prompt_failed": "Kon niet bevestigen dat jij het bent. De actie is niet verzonden.",
+    "cancelled": "Geannuleerd. De actie is niet verzonden.",
+    "needs_secure_link_action": "Voor deze actie is Face ID of vingerafdruk nodig. Gebruik je beveiligde link of het autoscherm.",
+    "car_only": "Zolang de beveiliging met Face ID of vingerafdruk aan staat, werkt dit alleen vanaf het autoscherm.",
+    "remote_adb_warning": "ADB op afstand via Tailscale staat aan. Iedereen met ADB-toegang kan deze beveiliging omzeilen.",
+    "remote_view_warning": "Schermbediening op afstand is actief. Tot die stopt, vraagt ook het autoscherm om bevestiging.",
+    "wrong_code": "Die code werkte niet. Controleer hem en probeer het opnieuw.",
+    "error_generic": "Opslaan mislukt. Probeer het opnieuw.",
+    "add": "Toevoegen",
+    "cancel": "Annuleren",
+    "confirm_unlock": "De auto ontgrendelen?",
+    "confirm_trunkOpen": "De kofferbak openen?",
+    "confirm_powerOff": "De auto uitschakelen?",
+    "confirm_powerOn": "De auto inschakelen?",
+    "confirm_run": "Deze actie uitvoeren?",
+    "confirm_config": "Deze wijziging opslaan?",
+    "confirm_settings": "De instellingen van de beveiliging wijzigen?",
+    "confirm_screenControl": "Het autoscherm bedienen?",
+    "confirm_keyInject": "Een toets naar het autoscherm sturen?",
+    "confirm_generic": "Deze actie bevestigen?",
+    "confirm_button": "Bevestigen met Face ID of vingerafdruk",
+    "waiting": "Wachten op Face ID of vingerafdruk…",
+    "too_many_codes": "Te veel verkeerde codes. Begin opnieuw op het autoscherm.",
+    "already_added": "Deze telefoon is al toegevoegd.",
+    "setup_cancelled": "Geannuleerd. Er is niets toegevoegd.",
+    "create_passkey": "Toegangssleutel maken",
+    "try_again": "Opnieuw proberen",
+    "phone_added_car": "Telefoon toegevoegd.",
+    "remote_view_action": "Stop eerst de schermbediening op afstand.",
+    "store_unreadable": "De instellingen van de beveiliging konden niet worden gelezen. Zet de beveiliging hier uit om ze te resetten.",
+    "too_many_phones": "Je hebt het maximale aantal telefoons toegevoegd. Verwijder er eerst een.",
+    "unknown_phone": "Die telefoon is niet meer toegevoegd.",
+    "link_checking": "De beveiligde link wordt gecontroleerd. Probeer het over een paar seconden opnieuw."
   }
 }
