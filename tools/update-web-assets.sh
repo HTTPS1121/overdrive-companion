@@ -29,6 +29,10 @@ for r in rels:
             continue
         if "alpha" in tag or "alpha" in name.lower():
             continue
+        if tag.startswith("test-") or name.lower().startswith("overdrive-test"):
+            continue
+        if not name.lower().startswith("overdrive-release"):
+            continue
         if best is None or a["updated_at"] > best[1]["updated_at"]:
             best = (r, a)
 r, a = best
